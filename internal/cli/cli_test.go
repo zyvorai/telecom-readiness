@@ -281,3 +281,15 @@ func TestImportErrors(t *testing.T) {
 		}
 	}
 }
+
+// TestDemoGolden pins the --demo text output byte for byte.
+func TestDemoGolden(t *testing.T) {
+	want, err := os.ReadFile("testdata/demo.golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := run("scan", "--demo")
+	if code != ExitOK || out != string(want) {
+		t.Fatalf("demo output changed (exit %d):\n%s", code, out)
+	}
+}

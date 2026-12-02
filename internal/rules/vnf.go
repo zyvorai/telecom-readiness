@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/zyvorai/telecom-readiness/internal/plan"
 	"github.com/zyvorai/telecom-readiness/internal/report"
 )
 
@@ -132,50 +133,18 @@ func vnfRules(c *context) []report.Finding {
 // migration waves (dependencies first).
 func dependencyCheck(c *context) (*check, string) {
 	chk := newCheck()
-	known := map[string]bool{}
+	g := plan.Order(c.inv.VNFs)
 	for _, v := range c.inv.VNFs {
-		known[v.Name] = true
-	}
-	remaining := map[string]map[string]bool{} // vnf -> unresolved known deps
-	for _, v := range c.inv.VNFs {
-		deps := map[string]bool{}
-		for _, d := range v.DependsOn {
-			if !known[d] {
-				chk.flag(report.Review, v.Name, fmt.Sprintf("depends on %q, which is not in the inventory", d))
-				continue
-			}
-			deps[d] = true
+		for _, d := range g.Unknown[v.Name] {
+			chk.flag(report.Review, v.Name, fmt.Sprintf("depends on %q, which is not in the inventory", d))
 		}
-		remaining[v.Name] = deps
 	}
-
+	for _, name := range g.Cyclic {
+		chk.flag(report.Blocked, name, "in or behind a circular dependency; no migration order exists")
+	}
 	var waves []string
-	for len(remaining) > 0 {
-		var wave []string
-		for _, v := range c.inv.VNFs { // inventory order keeps output stable
-			if deps, ok := remaining[v.Name]; ok && len(deps) == 0 {
-				wave = append(wave, v.Name)
-			}
-		}
-		if len(wave) == 0 {
-			break
-		}
-		for _, name := range wave {
-			delete(remaining, name)
-		}
-		for _, deps := range remaining {
-			for _, name := range wave {
-				delete(deps, name)
-			}
-		}
-		waves = append(waves, fmt.Sprintf("Wave %d: %s", len(waves)+1, strings.Join(wave, ", ")))
-	}
-	if len(remaining) > 0 {
-		for _, v := range c.inv.VNFs {
-			if _, stuck := remaining[v.Name]; stuck {
-				chk.flag(report.Blocked, v.Name, "in or behind a circular dependency; no migration order exists")
-			}
-		}
+	for i, w := range g.Waves {
+		waves = append(waves, fmt.Sprintf("Wave %d: %s", i+1, strings.Join(w, ", ")))
 	}
 	note := ""
 	if len(waves) > 0 {

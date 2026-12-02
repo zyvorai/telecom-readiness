@@ -93,7 +93,8 @@ func WriteMarkdown(w io.Writer, r Report) error {
 	fmt.Fprintf(&b, "# Telecom Readiness Report: %s\n\n", md(r.Target))
 	fmt.Fprintf(&b, "**Score:** %d/100 | **Blocked:** %d | **Review:** %d | **Ready:** %d\n\n", r.Score, c.Blocked, c.Review, c.Ready)
 	fmt.Fprintf(&b, "> %s\n\n", md(r.Summary))
-	b.WriteString("| Status | ID | Category | Title |\n| --- | --- | --- | --- |\n")
+	writeMarkdownEstate(&b, r)
+	b.WriteString("## All findings\n\n| Status | ID | Category | Title |\n| --- | --- | --- | --- |\n")
 	for _, f := range r.Findings {
 		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", md(string(f.Severity)), md(f.ID), md(f.Category), md(f.Title))
 	}
@@ -106,6 +107,7 @@ func WriteMarkdown(w io.Writer, r Report) error {
 			}
 		}
 	}
+	writeMarkdownDrilldown(&b, r)
 	_, err := io.WriteString(w, b.String())
 	return err
 }
@@ -114,6 +116,17 @@ var htmlTmpl = template.Must(template.New("report").Funcs(template.FuncMap{
 	"lower":  strings.ToLower,
 	"join":   strings.Join,
 	"issues": bySeverity,
+	"opt":    opt,
+	"optPct": optPct,
+	"riskClass": func(r string) string {
+		switch r {
+		case "high":
+			return "blocked"
+		case "medium":
+			return "review"
+		}
+		return "ready"
+	},
 }).Parse(`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -136,6 +149,20 @@ th{background:#eef1f5;font-size:13px}
 .card.blocked{border-left-color:#b42318}.card.review{border-left-color:#d4a017}
 .card h3{font-size:15px;margin:0 0 6px}.muted{color:#5b6573;font-size:13px}
 code{font-size:13px}
+ul.risks{margin:8px 0 0;padding-left:20px}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.toc a{margin-right:14px}
+@media print{
+body{background:#fff;font-size:11pt}
+main{max-width:none;padding:0}
+.toc{display:none}
+.summary,.card,table{border-color:#999;break-inside:avoid}
+h2{break-after:avoid}
+tr{break-inside:avoid}
+.badge{border:1px solid #888}
+a{color:inherit;text-decoration:none}
+@page{margin:15mm}
+}
 </style>
 </head>
 <body>
@@ -146,8 +173,19 @@ code{font-size:13px}
 <div class="score">{{.R.Score}}/100</div>
 <div class="counts"><span class="badge blocked">Blocked {{.C.Blocked}}</span><span class="badge review">Review {{.C.Review}}</span><span class="badge ready">Ready {{.C.Ready}}</span></div>
 <p>{{.R.Summary}}</p>
+{{with .R.Executive}}<div class="muted">Hosts {{.Hosts}} · VNFs {{.VNFs}} · Migration waves {{.Waves}}</div>
+{{if .HeadlineRisks}}<ul class="risks">{{range .HeadlineRisks}}<li>{{.}}</li>{{end}}</ul>{{end}}{{end}}
 </div>
-<h2>All findings</h2>
+{{if .R.Executive}}<nav class="toc muted"><a href="#exec">Executive summary</a><a href="#waves">Waves</a><a href="#findings">Findings</a><a href="#hosts">Hosts</a><a href="#capacity">Capacity</a></nav>{{end}}
+{{with .R.Executive}}{{if .TopBlockers}}<h2 id="exec">Top blockers</h2>
+<table><thead><tr><th>ID</th><th>Affected</th><th>Title</th></tr></thead><tbody>
+{{range .TopBlockers}}<tr><td><code>{{.ID}}</code></td><td class="num">{{.Affected}}</td><td>{{.Title}}</td></tr>
+{{end}}</tbody></table>{{end}}{{end}}
+{{with .R.Waves}}<h2 id="waves">Migration waves</h2>
+<table><thead><tr><th>Wave</th><th>Risk</th><th>Score</th><th>Blocked</th><th>Review</th><th>VNFs</th></tr></thead><tbody>
+{{range .}}<tr><td>{{.Number}}{{if .Cycle}} (cycle — order manually){{end}}</td><td><span class="badge {{riskClass .Risk}}">{{.Risk}}</span></td><td class="num">{{.RiskScore}}</td><td class="num">{{.Blocked}}</td><td class="num">{{.Review}}</td><td>{{join .VNFs ", "}}</td></tr>
+{{end}}</tbody></table>{{end}}
+<h2 id="findings">All findings</h2>
 <table>
 <thead><tr><th>Status</th><th>ID</th><th>Category</th><th>Title</th></tr></thead>
 <tbody>
@@ -161,7 +199,15 @@ code{font-size:13px}
 <p><strong>Remediation:</strong> {{.Remediation}}</p>
 {{if .Affected}}<p class="muted"><strong>Affected:</strong> {{join .Affected ", "}}</p>{{end}}
 </div>
-{{end}}{{end}}</main>
+{{end}}{{end}}{{with .R.Hosts}}<h2 id="hosts">Host drill-down</h2>
+<table><thead><tr><th>Host</th><th>Site</th><th>Status</th><th>Blocked</th><th>Review</th><th>VNFs</th></tr></thead><tbody>
+{{range .}}<tr><td>{{.Name}}</td><td>{{.Site}}</td><td><span class="badge {{lower (print .Worst)}}">{{.Worst}}</span></td><td>{{join .Blocked ", "}}</td><td>{{join .Review ", "}}</td><td>{{join .VNFs ", "}}</td></tr>
+{{end}}</tbody></table>{{end}}
+{{with .R.Capacity}}<h2 id="capacity">Capacity headroom</h2>
+<table><thead><tr><th>Host</th><th>Dedicated / pinnable vCPU</th><th>Shared vCPU</th><th>CPU headroom</th><th>VNF / host memory (MiB)</th><th>Memory headroom</th><th>Huge pages demand / pool (MiB)</th></tr></thead><tbody>
+{{range .}}<tr><td>{{.Host}}</td><td class="num">{{.DedicatedVCPUs}} / {{opt .PinnableCPUs}}</td><td class="num">{{.SharedVCPUs}}</td><td class="num">{{optPct .CPUHeadroomPct}}</td><td class="num">{{.VNFMemoryMB}} / {{opt .MemoryMB}}</td><td class="num">{{optPct .MemoryHeadroomPct}}</td><td class="num">{{.HugepageDemandMB}} / {{opt .HugepageMB}}</td></tr>
+{{end}}</tbody></table>{{end}}
+</main>
 </body>
 </html>
 `))

@@ -260,10 +260,7 @@ func dataPlaneNICs(c *context, h inventory.Host) map[string]bool {
 			dp[n.Name] = true
 		}
 	}
-	for _, v := range c.inv.VNFs {
-		if v.Host != h.Name {
-			continue
-		}
+	for _, v := range c.vnfsByHost[h.Name] {
 		for _, it := range v.Interfaces {
 			if it.HostNIC != "" {
 				dp[it.HostNIC] = true
@@ -291,10 +288,7 @@ func mtu(c *context) report.Finding {
 				chk.flag(report.Review, who, fmt.Sprintf("MTU %d is below %d; GTP-U/VXLAN encapsulation will fragment", *n.MTU, mtuMin))
 			}
 		}
-		for _, v := range c.inv.VNFs {
-			if v.Host != h.Name {
-				continue
-			}
+		for _, v := range c.vnfsByHost[h.Name] {
 			for _, it := range v.Interfaces {
 				n := h.NIC(it.HostNIC)
 				if n == nil || n.MTU == nil || it.MTU == nil {

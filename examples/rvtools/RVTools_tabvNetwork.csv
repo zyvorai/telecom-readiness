@@ -1,0 +1,7 @@
+VM,Powerstate,Template,NIC label,Adapter,Network,Switch,Connected,Mac Address,Host
+vepc-sgw-01,poweredOn,False,Network adapter 1,VMXNET3,S1-U,dvs-core,True,00:50:56:aa:00:01,esx-core-01.lab.local
+vepc-sgw-01,poweredOn,False,Network adapter 2,SR-IOV passthrough,S5-S8,dvs-core,True,00:50:56:aa:00:02,esx-core-01.lab.local
+vepc-pgw-01,poweredOn,False,Network adapter 1,VMXNET3,SGi,dvs-core,True,00:50:56:aa:00:03,esx-core-01.lab.local
+vepc-pgw-01,poweredOn,False,Network adapter 2,VMXNET3,S5-S8,dvs-core,True,00:50:56:aa:00:04,esx-core-01.lab.local
+vims-cscf-01,poweredOn,False,Network adapter 1,E1000E,ims-sig,dvs-core,True,00:50:56:aa:00:05,esx-core-02.lab.local
+rhel9-golden,poweredOff,True,Network adapter 1,VMXNET3,mgmt,dvs-core,False,00:50:56:aa:00:06,esx-core-02.lab.local

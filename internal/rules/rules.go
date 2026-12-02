@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/zyvorai/telecom-readiness/internal/inventory"
+	"github.com/zyvorai/telecom-readiness/internal/plan"
 	"github.com/zyvorai/telecom-readiness/internal/report"
 )
 
@@ -19,21 +21,57 @@ import (
 // URLLC-critical. Missing isolation on hosts it covers is Blocked rather than Review.
 const urllcMaxLatencyUs = 1000
 
-// Evaluate runs every rule against inv and returns the findings in a stable order.
+// groups are the rule groups in report order. Each is a pure function of the
+// read-only context, so they can run concurrently.
+var groups = []func(*context) []report.Finding{
+	hostRules,
+	networkRules,
+	networkCapacityRules,
+	hwAdvancedRules,
+	vnfRules,
+	guestRules,
+	placementRules,
+	latencyRules,
+	latencyAdvancedRules,
+	platformRules,
+	ranRules,
+	sliceRules,
+	sliceIsolationRules,
+	ebpfRules,
+	storageRules,
+	storageAdvancedRules,
+	drRules,
+	estateRules,
+}
+
+// parallelThreshold is the estate size (hosts + VNFs) from which rule groups
+// are evaluated concurrently; below it goroutine overhead dominates.
+const parallelThreshold = 200
+
+// Evaluate runs every rule against inv and returns the findings in a stable
+// order. inv must not be modified while Evaluate runs.
 func Evaluate(inv *inventory.Inventory) []report.Finding {
 	ctx := newContext(inv)
+	results := make([][]report.Finding, len(groups))
+	if len(inv.Hosts)+len(inv.VNFs) < parallelThreshold {
+		for i, g := range groups {
+			results[i] = g(ctx)
+		}
+	} else {
+		var wg sync.WaitGroup
+		for i, g := range groups {
+			wg.Add(1)
+			go func(i int, g func(*context) []report.Finding) {
+				defer wg.Done()
+				results[i] = g(ctx)
+			}(i, g)
+		}
+		wg.Wait()
+	}
 	var out []report.Finding
-	out = append(out, hostRules(ctx)...)
-	out = append(out, networkRules(ctx)...)
-	out = append(out, networkCapacityRules(ctx)...)
-	out = append(out, vnfRules(ctx)...)
-	out = append(out, placementRules(ctx)...)
-	out = append(out, latencyRules(ctx)...)
-	out = append(out, platformRules(ctx)...)
-	out = append(out, sliceRules(ctx)...)
-	out = append(out, ebpfRules(ctx)...)
-	out = append(out, storageRules(ctx)...)
-	out = append(out, drRules(ctx)...)
+	for _, r := range results {
+		out = append(out, r...)
+	}
 	return out
 }
 
@@ -44,7 +82,9 @@ func Build(inv *inventory.Inventory, fallbackTarget string) report.Report {
 	if target == "" {
 		target = fallbackTarget
 	}
-	return report.Build(target, Evaluate(inv))
+	r := report.Build(target, Evaluate(inv))
+	plan.Build(inv, &r)
+	return r
 }
 
 // context carries derived facts shared by rules.
@@ -62,14 +102,39 @@ type context struct {
 	urllcSlices map[string]bool
 	// ranHosts run at least one RAN VNF (vDU/vCU/vRAN).
 	ranHosts map[string]bool
+	// vnfsByHost lists the VNFs placed on each host, inventory order.
+	vnfsByHost map[string][]*inventory.VNF
+	// vnfByName indexes VNFs.
+	vnfByName map[string]*inventory.VNF
+	// storageByName indexes storage backends.
+	storageByName map[string]*inventory.Storage
+	// sliceVNFs lists the VNFs serving each slice, inventory order.
+	sliceVNFs map[string][]string
 }
 
 func newContext(inv *inventory.Inventory) *context {
 	c := &context{inv: inv, critical: map[string]bool{}, inScope: map[string]bool{},
 		hosts: map[string]*inventory.Host{}, targetHosts: map[string]map[string]bool{},
-		urllcSlices: map[string]bool{}, ranHosts: map[string]bool{}}
+		urllcSlices: map[string]bool{}, ranHosts: map[string]bool{},
+		vnfsByHost: map[string][]*inventory.VNF{}, vnfByName: map[string]*inventory.VNF{},
+		storageByName: map[string]*inventory.Storage{}, sliceVNFs: map[string][]string{}}
 	for i := range inv.Hosts {
 		c.hosts[inv.Hosts[i].Name] = &inv.Hosts[i]
+	}
+	for i := range inv.VNFs {
+		v := &inv.VNFs[i]
+		if _, dup := c.vnfByName[v.Name]; !dup {
+			c.vnfByName[v.Name] = v
+		}
+		if v.Host != "" {
+			c.vnfsByHost[v.Host] = append(c.vnfsByHost[v.Host], v)
+		}
+		for _, s := range v.Slices {
+			c.sliceVNFs[s] = append(c.sliceVNFs[s], v.Name)
+		}
+	}
+	for i := range inv.Storage {
+		c.storageByName[inv.Storage[i].Name] = &inv.Storage[i]
 	}
 	critTarget := map[string]bool{}
 	for _, t := range inv.LatencyTargets {
@@ -143,10 +208,8 @@ func (c *context) sensitive(v inventory.VNF) bool {
 
 // vnf returns the VNF with the given name (zero value if absent).
 func (c *context) vnf(name string) inventory.VNF {
-	for _, v := range c.inv.VNFs {
-		if v.Name == name {
-			return v
-		}
+	if v := c.vnfByName[name]; v != nil {
+		return *v
 	}
 	return inventory.VNF{}
 }

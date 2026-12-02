@@ -44,6 +44,16 @@ type Host struct {
 	DPDKVersion string    `json:"dpdk_version,omitempty"` // host data plane, e.g. OVS-DPDK
 	TimeSync    *TimeSync `json:"time_sync,omitempty"`
 
+	// Added in v0.4 (all optional).
+	RCUNocbs       *string  `json:"rcu_nocbs,omitempty"`       // same conventions as isolcpus
+	LogicalCPUs    *int     `json:"logical_cpus,omitempty"`    // online logical CPUs (threads)
+	MemoryMB       *int     `json:"memory_mb,omitempty"`       // physical memory
+	TurboEnabled   *bool    `json:"turbo_enabled,omitempty"`   // Intel Turbo Boost / AMD Core Performance Boost
+	RealtimeKernel *bool    `json:"realtime_kernel,omitempty"` // PREEMPT_RT; derived from kernel_version when absent
+	SecureBoot     *bool    `json:"secure_boot,omitempty"`     // host UEFI Secure Boot
+	TPMVersion     string   `json:"tpm_version,omitempty"`     // host TPM: "2.0", "1.2" or "none"
+	DPDKPMDs       []string `json:"dpdk_pmds,omitempty"`       // PMDs in the host DPDK build, e.g. net_ice
+
 	NICs []NIC `json:"nics,omitempty"`
 }
 
@@ -56,15 +66,29 @@ type CPU struct {
 
 // Hugepages holds the number of pre-allocated huge pages per size.
 type Hugepages struct {
+	Count2M *int            `json:"count_2m,omitempty"`
+	Count1G *int            `json:"count_1g,omitempty"`
+	PerNUMA []HugepagesNode `json:"per_numa,omitempty"`
+}
+
+// HugepagesNode is the huge page pool of one NUMA node
+// (/sys/devices/system/node/nodeN/hugepages).
+type HugepagesNode struct {
+	Node    int  `json:"node"`
 	Count2M *int `json:"count_2m,omitempty"`
 	Count1G *int `json:"count_1g,omitempty"`
+	Free2M  *int `json:"free_2m,omitempty"`
+	Free1G  *int `json:"free_1g,omitempty"`
 }
 
 // TimeSync describes host time synchronisation.
 type TimeSync struct {
-	Protocol   string `json:"protocol,omitempty"`    // ptp, ntp, chrony, none
-	PTPProfile string `json:"ptp_profile,omitempty"` // e.g. G.8275.1
-	Synced     *bool  `json:"synced,omitempty"`
+	Protocol    string `json:"protocol,omitempty"`    // ptp, ntp, chrony, none
+	PTPProfile  string `json:"ptp_profile,omitempty"` // e.g. G.8275.1
+	Synced      *bool  `json:"synced,omitempty"`
+	Role        string `json:"role,omitempty"`          // T-GM, T-BC, T-TSC, OC
+	ClockClass  *int   `json:"clock_class,omitempty"`   // IEEE 1588 clockClass seen by the host (6 = locked to PRTC, 248 = free-running)
+	MaxOffsetNs *int   `json:"max_offset_ns,omitempty"` // worst observed |offset| from master, ns
 }
 
 // NIC is a physical network adapter (or port) on a host.
@@ -79,11 +103,14 @@ type NIC struct {
 	SRIOVVFsCreated *int  `json:"sriov_vfs_created,omitempty"`
 	SRIOVVFsInUse   *int  `json:"sriov_vfs_in_use,omitempty"`
 
-	DPDKSupported   *bool  `json:"dpdk_supported,omitempty"`
-	DPDKBoundDriver string `json:"dpdk_bound_driver,omitempty"` // vfio-pci, uio_pci_generic, ...
-	NUMANode        *int   `json:"numa_node,omitempty"`
-	SpeedGbps       *int   `json:"speed_gbps,omitempty"`
-	MTU             *int   `json:"mtu,omitempty"`
+	DPDKSupported   *bool   `json:"dpdk_supported,omitempty"`
+	DPDKBoundDriver string  `json:"dpdk_bound_driver,omitempty"` // vfio-pci, uio_pci_generic, ...
+	NUMANode        *int    `json:"numa_node,omitempty"`
+	SpeedGbps       *int    `json:"speed_gbps,omitempty"`
+	MTU             *int    `json:"mtu,omitempty"`
+	IRQAffinity     *string `json:"irq_affinity,omitempty"` // CPU list that the NIC's IRQs are pinned to
+	VFTrust         *bool   `json:"vf_trust,omitempty"`     // trust mode on the PF's VFs
+	VFSpoofchk      *bool   `json:"vf_spoofchk,omitempty"`  // MAC spoof checking on the PF's VFs
 }
 
 // VNF is a virtual network function (a guest VM, or later a CNF).
@@ -115,15 +142,21 @@ type VNF struct {
 	StorageBackend   string   `json:"storage_backend,omitempty"`   // name from storage[]
 	DRStrategy       string   `json:"dr_strategy,omitempty"`       // active-active, active-standby, backup-restore, none
 	DRSite           string   `json:"dr_site,omitempty"`
+
+	MemoryMB          *int   `json:"memory_mb,omitempty"`
+	GuestAgent        string `json:"guest_agent,omitempty"` // qemu-guest-agent, vmware-tools, none
+	GuestAgentRunning *bool  `json:"guest_agent_running,omitempty"`
 }
 
 // Interface is a VNF virtual NIC.
 type Interface struct {
-	Name     string `json:"name"`
-	Type     string `json:"type,omitempty"`     // virtio, vhost-user, sriov-vf, pci-passthrough, e1000, vmxnet3
-	HostNIC  string `json:"host_nic,omitempty"` // NIC name on the VNF's host
-	NUMANode *int   `json:"numa_node,omitempty"`
-	MTU      *int   `json:"mtu,omitempty"`
+	Name          string `json:"name"`
+	Type          string `json:"type,omitempty"`     // virtio, vhost-user, sriov-vf, pci-passthrough, e1000, vmxnet3
+	HostNIC       string `json:"host_nic,omitempty"` // NIC name on the VNF's host
+	NUMANode      *int   `json:"numa_node,omitempty"`
+	MTU           *int   `json:"mtu,omitempty"`
+	VLAN          *int   `json:"vlan,omitempty"`
+	RequiresTrust *bool  `json:"requires_trust,omitempty"` // guest needs VF trust (bonding, VRRP, multicast, MAC changes)
 }
 
 // Storage is a storage backend used by the estate.
@@ -135,6 +168,9 @@ type Storage struct {
 	P99LatencyUs    *int   `json:"p99_latency_us,omitempty"` // measured; derives the class when latency_class is absent
 	Replication     string `json:"replication,omitempty"`    // sync, async, none
 	ReplicationSite string `json:"replication_site,omitempty"`
+	P50LatencyUs    *int   `json:"p50_latency_us,omitempty"`
+	P999LatencyUs   *int   `json:"p999_latency_us,omitempty"`
+	MultipathPaths  *int   `json:"multipath_paths,omitempty"` // active paths per LUN/namespace
 }
 
 // LatencyTarget declares a latency objective (e.g. a URLLC slice).
@@ -152,6 +188,8 @@ type Slice struct {
 	SST           *int   `json:"sst,omitempty"`
 	SD            string `json:"sd,omitempty"`
 	LatencyTarget string `json:"latency_target,omitempty"` // name from latency_targets[]
+	Isolation     string `json:"isolation,omitempty"`      // dedicated-pf, dedicated-vf, vlan, shared
+	VLANs         []int  `json:"vlans,omitempty"`
 }
 
 // Site is a data centre / edge location, used for DR hints.

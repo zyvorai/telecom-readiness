@@ -10,7 +10,10 @@ import (
 
 	"github.com/zyvorai/telecom-readiness/internal/importer"
 	"github.com/zyvorai/telecom-readiness/internal/inventory"
+	"github.com/zyvorai/telecom-readiness/internal/suggest"
 )
+
+var importFormats = []string{"openstack", "vnfd", "rvtools", "kubevirt", "ansible", "csv"}
 
 type multiFlag []string
 
@@ -19,19 +22,15 @@ func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
 
 func runImport(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("import", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	from := fs.String("from", "", "source format: openstack or vnfd")
+	from := fs.String("from", "", "source format: openstack, vnfd, rvtools, kubevirt, ansible or csv")
 	var ins multiFlag
-	fs.Var(&ins, "in", "source file (repeatable for vnfd)")
+	fs.Var(&ins, "in", "source file (repeatable except for openstack)")
 	hyp := fs.String("hypervisors", "", "OpenStack hypervisor export (optional)")
 	estate := fs.String("estate", "", "estate name")
 	merge := fs.String("merge", "", "existing inventory to merge into")
 	out := fs.String("out", "", "output inventory file (default stdout)")
-	if err := fs.Parse(args); err != nil {
-		if err == flag.ErrHelp {
-			return ExitOK
-		}
-		return ExitUsage
+	if code, ok := parseFlags(fs, args, stderr); !ok {
+		return code
 	}
 	usageErr := func(msg string) int {
 		fmt.Fprintf(stderr, "error: %s\n\n%s", msg, usageText)
@@ -50,7 +49,28 @@ func runImport(args []string, stdout, stderr io.Writer) int {
 
 	var inv *inventory.Inventory
 	var warnings []string
-	switch strings.ToLower(*from) {
+	fromLC := strings.ToLower(*from)
+	if *hyp != "" && fromLC != "openstack" {
+		return usageErr("--hypervisors only applies to --from openstack")
+	}
+	estateOr := func(def string) string {
+		if *estate != "" {
+			return *estate
+		}
+		return def
+	}
+	readAll := func() ([][]byte, error) {
+		var out [][]byte
+		for _, p := range ins {
+			data, err := os.ReadFile(p)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, data)
+		}
+		return out, nil
+	}
+	switch fromLC {
 	case "openstack":
 		if len(ins) != 1 {
 			return usageErr("--from openstack takes exactly one --in (the server export)")
@@ -74,9 +94,6 @@ func runImport(args []string, stdout, stderr io.Writer) int {
 			return fail(fmt.Errorf("%s: %w", ins[0], err))
 		}
 	case "vnfd":
-		if *hyp != "" {
-			return usageErr("--hypervisors only applies to --from openstack")
-		}
 		name := *estate
 		if name == "" {
 			name = "vnfd-import"
@@ -94,11 +111,68 @@ func runImport(args []string, stdout, stderr io.Writer) int {
 			inv.VNFs = append(inv.VNFs, vnfs...)
 			warnings = append(warnings, w...)
 		}
+	case "rvtools":
+		data, err := readAll()
+		if err != nil {
+			return fail(err)
+		}
+		files := make([]importer.RVToolsFile, len(ins))
+		for i := range ins {
+			files[i] = importer.RVToolsFile{Name: ins[i], Data: data[i]}
+		}
+		if inv, warnings, err = importer.RVTools(estateOr("rvtools-import"), files); err != nil {
+			return fail(err)
+		}
+	case "kubevirt", "kubernetes", "k8s":
+		data, err := readAll()
+		if err != nil {
+			return fail(err)
+		}
+		if inv, warnings, err = importer.KubeVirt(estateOr("kubevirt-import"), data); err != nil {
+			return fail(err)
+		}
+	case "ansible":
+		data, err := readAll()
+		if err != nil {
+			return fail(err)
+		}
+		files := make([]importer.AnsibleFile, len(ins))
+		for i := range ins {
+			files[i] = importer.AnsibleFile{Name: ins[i], Data: data[i]}
+		}
+		if inv, warnings, err = importer.Ansible(estateOr("ansible-import"), files); err != nil {
+			return fail(err)
+		}
+	case "csv":
+		inv = &inventory.Inventory{SchemaVersion: inventory.SchemaVersion, Estate: estateOr("csv-import")}
+		seen := map[string]string{}
+		for _, p := range ins {
+			data, err := os.ReadFile(p)
+			if err != nil {
+				return fail(err)
+			}
+			part, w, err := importer.HostCSV(inv.Estate, data)
+			if err != nil {
+				return fail(fmt.Errorf("%s: %w", p, err))
+			}
+			for _, h := range part.Hosts {
+				if prev, dup := seen[h.Name]; dup {
+					return fail(fmt.Errorf("%s: host %q already defined in %s", p, h.Name, prev))
+				}
+				seen[h.Name] = p
+				inv.Hosts = append(inv.Hosts, h)
+			}
+			for _, x := range w {
+				warnings = append(warnings, p+": "+x)
+			}
+		}
 	case "":
-		return usageErr("import needs --from openstack or --from vnfd")
+		return usageErr("import needs --from (" + strings.Join(importFormats, ", ") + ")")
 	default:
-		return usageErr(fmt.Sprintf("unknown --from %q (want openstack or vnfd)", *from))
+		return usageErr(fmt.Sprintf("unknown --from %q%s (want %s)", *from, suggest.Hint(*from, importFormats), strings.Join(importFormats, ", ")))
 	}
+	// Explicit fields win; kernel_cmdline fills the rest (as when loading).
+	inv.ApplyKernelCmdline()
 
 	if *merge != "" {
 		base, err := inventory.Load(*merge)

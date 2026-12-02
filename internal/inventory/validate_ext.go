@@ -48,6 +48,11 @@ func (inv *Inventory) validateExtensions(storNames map[string]bool, bad func(str
 		if sl.SST != nil && (*sl.SST < 1 || *sl.SST > 255) {
 			bad("%s: sst must be 1-255 (got %d)", where, *sl.SST)
 		}
+		for _, vl := range sl.VLANs {
+			if vl < 1 || vl > 4094 {
+				bad("%s: vlan %d must be 1-4094", where, vl)
+			}
+		}
 		if sl.LatencyTarget != "" && !targetNames[sl.LatencyTarget] {
 			bad("%s: references unknown latency target %q", where, sl.LatencyTarget)
 		}
@@ -57,9 +62,45 @@ func (inv *Inventory) validateExtensions(storNames map[string]bool, bad func(str
 		where := fmt.Sprintf("host %q", h.Name)
 		checkSite(where, h.Site)
 		nonNeg(where+" max_cstate", h.MaxCState)
-		if h.Isolcpus != nil {
-			if _, err := ParseCPUList(*h.Isolcpus); err != nil && !isUnset(*h.Isolcpus) {
-				bad("%s isolcpus: %v", where, err)
+		for _, kv := range []struct {
+			name string
+			v    *string
+		}{{"isolcpus", h.Isolcpus}, {"nohz_full", h.NohzFull}, {"rcu_nocbs", h.RCUNocbs}} {
+			if kv.v != nil && !isUnset(*kv.v) {
+				if _, err := ParseCPUList(*kv.v); err != nil {
+					bad("%s %s: %v", where, kv.name, err)
+				}
+			}
+		}
+		nonNeg(where+" logical_cpus", h.LogicalCPUs)
+		nonNeg(where+" memory_mb", h.MemoryMB)
+		if h.TimeSync != nil {
+			nonNeg(where+" time_sync.max_offset_ns", h.TimeSync.MaxOffsetNs)
+			if cc := h.TimeSync.ClockClass; cc != nil && (*cc < 0 || *cc > 255) {
+				bad("%s time_sync.clock_class must be 0-255 (got %d)", where, *cc)
+			}
+		}
+		if h.Hugepages != nil {
+			seenNode := map[int]bool{}
+			for _, pn := range h.Hugepages.PerNUMA {
+				nw := fmt.Sprintf("%s hugepages.per_numa node %d", where, pn.Node)
+				if pn.Node < 0 || (h.NUMANodes != nil && pn.Node >= *h.NUMANodes) {
+					bad("%s: node outside the host's NUMA nodes", nw)
+				}
+				if seenNode[pn.Node] {
+					bad("%s: duplicate node", nw)
+				}
+				seenNode[pn.Node] = true
+				nonNeg(nw+" count_2m", pn.Count2M)
+				nonNeg(nw+" count_1g", pn.Count1G)
+				nonNeg(nw+" free_2m", pn.Free2M)
+				nonNeg(nw+" free_1g", pn.Free1G)
+				if pn.Free1G != nil && pn.Count1G != nil && *pn.Free1G > *pn.Count1G {
+					bad("%s: free_1g exceeds count_1g", nw)
+				}
+				if pn.Free2M != nil && pn.Count2M != nil && *pn.Free2M > *pn.Count2M {
+					bad("%s: free_2m exceeds count_2m", nw)
+				}
 			}
 		}
 		for _, n := range h.NICs {
@@ -67,6 +108,11 @@ func (inv *Inventory) validateExtensions(storNames map[string]bool, bad func(str
 			nonNeg(nw+" sriov_vfs_in_use", n.SRIOVVFsInUse)
 			if n.MTU != nil && (*n.MTU < 68 || *n.MTU > 65535) {
 				bad("%s: mtu must be 68-65535 (got %d)", nw, *n.MTU)
+			}
+			if n.IRQAffinity != nil && !isUnset(*n.IRQAffinity) {
+				if _, err := ParseCPUList(*n.IRQAffinity); err != nil {
+					bad("%s irq_affinity: %v", nw, err)
+				}
 			}
 		}
 	}
@@ -77,6 +123,7 @@ func (inv *Inventory) validateExtensions(storNames map[string]bool, bad func(str
 		}
 		where := fmt.Sprintf("vnf %q", v.Name)
 		nonNeg(where+" vcpus", v.VCPUs)
+		nonNeg(where+" memory_mb", v.MemoryMB)
 		nonNeg(where+" numa_node", v.NUMANode)
 		h := hosts[v.Host]
 		if v.Host != "" && h == nil {
@@ -112,6 +159,9 @@ func (inv *Inventory) validateExtensions(storNames map[string]bool, bad func(str
 				iw = fmt.Sprintf("%s interface %q", where, it.Name)
 			}
 			nonNeg(iw+" numa_node", it.NUMANode)
+			if it.VLAN != nil && (*it.VLAN < 0 || *it.VLAN > 4094) {
+				bad("%s: vlan must be 0-4094 (got %d)", iw, *it.VLAN)
+			}
 			if it.MTU != nil && (*it.MTU < 68 || *it.MTU > 65535) {
 				bad("%s: mtu must be 68-65535 (got %d)", iw, *it.MTU)
 			}
@@ -131,6 +181,9 @@ func (inv *Inventory) validateExtensions(storNames map[string]bool, bad func(str
 	for _, s := range inv.Storage {
 		where := fmt.Sprintf("storage %q", s.Name)
 		nonNeg(where+" p99_latency_us", s.P99LatencyUs)
+		nonNeg(where+" p50_latency_us", s.P50LatencyUs)
+		nonNeg(where+" p999_latency_us", s.P999LatencyUs)
+		nonNeg(where+" multipath_paths", s.MultipathPaths)
 		checkSite(where+" replication_site", s.ReplicationSite)
 	}
 }

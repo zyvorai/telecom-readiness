@@ -1,0 +1,3 @@
+Host;Datacenter;Cluster;CPU Model;Speed;HT Available;HT Active;# CPU;Cores per CPU;# Cores;# Memory;ESX Version
+esx-core-01.lab.local;dc-east;core;Intel(R) Xeon(R) Gold 6338N CPU @ 2.20GHz;2200;True;True;2;32;64;524288;VMware ESXi 7.0.3 build-21424296
+esx-core-02.lab.local;dc-east;core;Intel(R) Xeon(R) Gold 6338N CPU @ 2.20GHz;2200;True;False;2;32;64;524288;VMware ESXi 7.0.3 build-21424296

@@ -1,0 +1,4 @@
+VM,Powerstate,Template,CPUs,Sockets,Cores p/s,Max,Overall,Hot Add,Hot Remove
+vepc-sgw-01,poweredOn,False,8,1,8,17600,350,False,False
+vepc-pgw-01,poweredOn,False,8,1,8,17600,410,False,False
+vims-cscf-01,poweredOn,False,4,1,4,8800,120,False,False

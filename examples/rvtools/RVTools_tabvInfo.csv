@@ -1,0 +1,5 @@
+"VM","Powerstate","Template","CPUs","Memory","NICs","Disks","Host","Cluster","Datacenter","Firmware","EFI Secure boot","OS according to the configuration file","OS according to the VMware Tools"
+"vepc-sgw-01","poweredOn","False","8","16384","2","1","esx-core-01.lab.local","core","dc-east","efi","True","Red Hat Enterprise Linux 9 (64-bit)","Red Hat Enterprise Linux 9.2 (64-bit)"
+"vepc-pgw-01","poweredOn","False","8","16384","2","1","esx-core-01.lab.local","core","dc-east","bios","","Red Hat Enterprise Linux 8 (64-bit)",""
+"vims-cscf-01","poweredOn","False","4","8192","1","1","esx-core-02.lab.local","core","dc-east","efi","False","Ubuntu Linux (64-bit)","Ubuntu 22.04.3 LTS"
+"rhel9-golden","poweredOff","True","2","4096","1","1","esx-core-02.lab.local","core","dc-east","efi","True","Red Hat Enterprise Linux 9 (64-bit)",""

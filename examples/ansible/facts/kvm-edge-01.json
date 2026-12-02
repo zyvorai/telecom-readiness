@@ -1,0 +1,87 @@
+{
+  "ansible_facts": {
+    "ansible_hostname": "kvm-edge-01",
+    "ansible_distribution": "RedHat",
+    "ansible_distribution_version": "9.2",
+    "ansible_processor": [
+      "0",
+      "GenuineIntel",
+      "Intel(R) Xeon(R) Gold 6338N CPU @ 2.20GHz",
+      "1",
+      "GenuineIntel",
+      "Intel(R) Xeon(R) Gold 6338N CPU @ 2.20GHz"
+    ],
+    "ansible_processor_count": 2,
+    "ansible_processor_cores": 32,
+    "ansible_processor_threads_per_core": 2,
+    "ansible_processor_vcpus": 128,
+    "ansible_memtotal_mb": 515703,
+    "ansible_kernel": "5.14.0-284.30.1.rt14.315.el9_2.x86_64",
+    "ansible_proc_cmdline": {
+      "BOOT_IMAGE": "(hd0,gpt2)/vmlinuz",
+      "root": "/dev/mapper/rhel-root",
+      "ro": true,
+      "isolcpus": "managed_irq,domain,4-63,68-127",
+      "nohz_full": "4-63,68-127",
+      "rcu_nocbs": "4-63,68-127",
+      "intel_iommu": "on",
+      "iommu": "pt",
+      "default_hugepagesz": "1G",
+      "hugepagesz": "1G",
+      "hugepages": "64",
+      "intel_idle.max_cstate": "1",
+      "processor.max_cstate": "1"
+    },
+    "ansible_interfaces": [
+      "lo",
+      "eno1",
+      "ens1f0",
+      "ens1f1",
+      "br-ex",
+      "vlan100"
+    ],
+    "ansible_lo": {
+      "device": "lo",
+      "mtu": 65536,
+      "type": "loopback"
+    },
+    "ansible_eno1": {
+      "device": "eno1",
+      "module": "i40e",
+      "pciid": "0000:18:00.0",
+      "mtu": 1500,
+      "speed": 10000,
+      "type": "ether",
+      "active": true
+    },
+    "ansible_ens1f0": {
+      "device": "ens1f0",
+      "module": "ice",
+      "pciid": "0000:af:00.0",
+      "mtu": 9000,
+      "speed": 100000,
+      "type": "ether",
+      "active": true
+    },
+    "ansible_ens1f1": {
+      "device": "ens1f1",
+      "module": "ice",
+      "pciid": "0000:af:00.1",
+      "mtu": 9000,
+      "speed": 100000,
+      "type": "ether",
+      "active": true
+    },
+    "ansible_br_ex": {
+      "device": "br-ex",
+      "mtu": 1500,
+      "type": "bridge"
+    },
+    "ansible_vlan100": {
+      "device": "vlan100",
+      "mtu": 1500,
+      "type": "ether"
+    }
+  },
+  "changed": false
+}

@@ -1,0 +1,30 @@
+
+=== Telecom Readiness Report ===
+Target: demo-telco-estate
+Score: 72/100
+Summary: Demo estate is mostly ready for Zyvor open infrastructure. High-performance networking needs attention for URLLC workloads.
+
+[Review] hw-sriov-001 — SR-IOV capable NICs present but not fully configured
+  Detected Mellanox/Intel NICs supporting SR-IOV. VFs not created on all hosts.
+  → Enable SR-IOV in BIOS, create VFs, and map to FluxVM/Kairon profiles. Netra can observe post-migration.
+
+[Ready] dpdk-001 — DPDK and hugepages compatible
+  Kernel and CPU features support DPDK. 1G hugepages available.
+  → No action required. FluxVM supports DPDK-accelerated paths.
+
+[Ready] ebpf-001 — eBPF ready for Netra
+  Kernel ≥ 5.10 with BTF. Suitable for Netra real-time connection monitoring and emergency control.
+  → Deploy Netra after migration for telco-grade observability.
+
+[Review] vnf-guest-001 — Mixed VirtIO and vendor paravirtual drivers
+  Some VNFs still use legacy vendor tools. GuestKit can inspect offline.
+  → Run GuestKit offline scan; convert drivers before first boot on FluxVM.
+
+[Blocked] latency-001 — CPU isolation and IRQ affinity not configured for URLLC slice
+  Critical 5G URLLC workloads require isolated cores and proper affinity. Current config has shared cores.
+  → Configure isolcpus, nohz_full, and IRQ affinity. Kairon supports dedicated CPU profiles.
+
+[Ready] storage-001 — Low-latency storage candidates available
+  NVMe and Ceph RBD present. Compatible with Atlas control plane.
+  → Map volumes through Atlas for unified API and DR.
+

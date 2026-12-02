@@ -64,6 +64,12 @@ type Report struct {
 	Findings []Finding `json:"findings"`
 	Summary  string    `json:"summary"`
 	Counts   Counts    `json:"counts"`
+
+	// Estate-level views, present for inventory assessments (not --demo).
+	Executive *Executive    `json:"executive,omitempty"`
+	Waves     []Wave        `json:"waves,omitempty"`
+	Hosts     []HostView    `json:"hosts,omitempty"`
+	Capacity  []CapacityRow `json:"capacity,omitempty"`
 }
 
 // Count tallies findings by severity.
@@ -152,6 +158,7 @@ func (r Report) Worst() Severity {
 func WriteText(w io.Writer, r Report) {
 	fmt.Fprintf(w, "\n=== Telecom Readiness Report ===\n")
 	fmt.Fprintf(w, "Target: %s\nScore: %d/100\nSummary: %s\n\n", r.Target, r.Score, r.Summary)
+	writeTextExecutive(w, r)
 	for _, f := range r.Findings {
 		fmt.Fprintf(w, "[%s] %s — %s\n  %s\n  → %s\n", f.Severity, f.ID, f.Title, f.Description, f.Remediation)
 		if len(f.Affected) > 0 {
@@ -159,6 +166,7 @@ func WriteText(w io.Writer, r Report) {
 		}
 		fmt.Fprintln(w)
 	}
+	writeTextDrilldown(w, r)
 }
 
 // JSON returns the report as indented JSON.

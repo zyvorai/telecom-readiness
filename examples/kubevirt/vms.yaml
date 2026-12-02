@@ -1,0 +1,101 @@
+# kubectl get vm,vmi -n ran -o yaml (trimmed)
+apiVersion: v1
+kind: List
+items:
+- apiVersion: kubevirt.io/v1
+  kind: VirtualMachine
+  metadata:
+    name: vdu-01
+    namespace: ran
+  spec:
+    running: true
+    template:
+      spec:
+        domain:
+          cpu:
+            sockets: 1
+            cores: 8
+            threads: 1
+            dedicatedCpuPlacement: true
+            isolateEmulatorThread: true
+          memory:
+            guest: 16Gi
+            hugepages:
+              pageSize: 1Gi
+          firmware:
+            bootloader:
+              efi:
+                secureBoot: true
+          features:
+            smm: {}
+          devices:
+            tpm: {}
+            interfaces:
+            - name: default
+              masquerade: {}
+            - name: fronthaul
+              sriov: {}
+        networks:
+        - name: default
+          pod: {}
+        - name: fronthaul
+          multus:
+            networkName: ran/sriov-fh
+- apiVersion: kubevirt.io/v1
+  kind: VirtualMachineInstance
+  metadata:
+    name: vdu-01
+    namespace: ran
+  spec:
+    domain:
+      cpu:
+        sockets: 1
+        cores: 8
+        threads: 1
+        dedicatedCpuPlacement: true
+      memory:
+        guest: 16Gi
+        hugepages:
+          pageSize: 1Gi
+      firmware:
+        bootloader:
+          efi: {}
+      devices:
+        tpm: {}
+        interfaces:
+        - name: default
+          masquerade: {}
+        - name: fronthaul
+          sriov: {}
+  status:
+    phase: Running
+    nodeName: worker-ran-01
+    conditions:
+    - type: Ready
+      status: "True"
+    - type: AgentConnected
+      status: "True"
+    guestOSInfo:
+      id: rhel
+      name: Red Hat Enterprise Linux
+      prettyName: Red Hat Enterprise Linux 9.2 (Plow)
+      version: "9.2"
+- apiVersion: kubevirt.io/v1
+  kind: VirtualMachine
+  metadata:
+    name: vcu-01
+    namespace: ran
+  spec:
+    running: false
+    template:
+      spec:
+        domain:
+          resources:
+            requests:
+              memory: 8Gi
+              cpu: "4"
+          devices:
+            interfaces:
+            - name: default
+              model: e1000
+              bridge: {}

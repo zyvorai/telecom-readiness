@@ -18,29 +18,34 @@ func goodHost(name string) inventory.Host {
 		Name: name, Platform: "VMware ESXi", Site: "dc1",
 		CPU:       inventory.CPU{Model: "Xeon", Cores: i(32)},
 		NUMANodes: i(2),
-		Hugepages: &inventory.Hugepages{Count1G: i(16)},
-		Isolcpus:  s("4-31"), NohzFull: s("4-31"), IRQAffinityConfigured: b(true),
+		Hugepages: &inventory.Hugepages{Count1G: i(16), PerNUMA: []inventory.HugepagesNode{{Node: 0, Count1G: i(8)}, {Node: 1, Count1G: i(8)}}},
+		Isolcpus:  s("4-31"), NohzFull: s("4-31"), RCUNocbs: s("4-31"), IRQAffinityConfigured: b(true),
+		LogicalCPUs: i(64), MemoryMB: i(262144),
 		IOMMUEnabled: b(true), SMTEnabled: b(true), CPUGovernor: "performance", MaxCState: i(1),
 		KernelVersion: "5.14.0-362.el9", BTFPresent: b(true),
 		EBPFCapabilities: []string{"bpf", "xdp", "tc"},
 		DPDKVersion:      "23.11.1",
-		TimeSync:         &inventory.TimeSync{Protocol: "ptp", PTPProfile: "G.8275.1", Synced: b(true)},
+		TimeSync:         &inventory.TimeSync{Protocol: "ptp", PTPProfile: "G.8275.1", Synced: b(true), ClockClass: i(6), MaxOffsetNs: i(40)},
 		NICs: []inventory.NIC{{
-			Name: "n0", SRIOVCapable: b(true), SRIOVMaxVFs: i(64), SRIOVVFsCreated: i(8), SRIOVVFsInUse: i(2),
-			DPDKSupported: b(true), DPDKBoundDriver: "vfio-pci", NUMANode: i(0), MTU: i(9000),
+			Name: "n0", Driver: "ice", SRIOVCapable: b(true), SRIOVMaxVFs: i(64), SRIOVVFsCreated: i(8), SRIOVVFsInUse: i(2),
+			DPDKSupported: b(true), DPDKBoundDriver: "vfio-pci", NUMANode: i(0), MTU: i(9000), VFSpoofchk: b(true),
+		}, {
+			Name: "mgmt0", Driver: "i40e", SRIOVCapable: b(false), DPDKSupported: b(false), NUMANode: i(0), MTU: i(1500), IRQAffinity: s("0-3"),
 		}},
 	}
 }
 
 func goodVNF(name string) inventory.VNF {
-	return inventory.VNF{Name: name, GuestOS: "RHEL 9", DriverModel: "virtio", TPM: b(true), SecureBoot: b(true),
+	return inventory.VNF{Name: name, Type: "vUPF", GuestOS: "RHEL 9", GuestAgent: "qemu-guest-agent", GuestAgentRunning: b(true),
+		VCPUs: i(4), MemoryMB: i(8192), MemPageSize: "1G", DriverModel: "virtio", TPM: b(true), SecureBoot: b(true),
 		Host: "h1", NUMANode: i(0), CPUPolicy: "dedicated", CPUThreadPolicy: "isolate",
 		Interfaces:     []inventory.Interface{{Name: "n3", Type: "sriov-vf", HostNIC: "n0", MTU: i(9000)}},
 		StorageBackend: "nvme0", DRStrategy: "active-standby", DRSite: "dc2"}
 }
 
 func goodStorage() inventory.Storage {
-	return inventory.Storage{Name: "nvme0", Type: "nvme", Multipath: b(true), LatencyClass: "low", Replication: "async", ReplicationSite: "dc2"}
+	return inventory.Storage{Name: "nvme0", Type: "nvme", Multipath: b(true), LatencyClass: "low", Replication: "async", ReplicationSite: "dc2",
+		P50LatencyUs: i(100), P99LatencyUs: i(500), P999LatencyUs: i(1500), MultipathPaths: i(2)}
 }
 
 func goodInventory() *inventory.Inventory {
@@ -54,7 +59,7 @@ func goodInventory() *inventory.Inventory {
 		VNFs:           []inventory.VNF{v},
 		Storage:        []inventory.Storage{goodStorage()},
 		LatencyTargets: []inventory.LatencyTarget{{Name: "urllc", MaxLatencyUs: i(500), Hosts: []string{"h1"}}},
-		Slices:         []inventory.Slice{{Name: "urllc", SST: i(2), LatencyTarget: "urllc"}},
+		Slices:         []inventory.Slice{{Name: "urllc", SST: i(2), LatencyTarget: "urllc", Isolation: "dedicated-vf", VLANs: []int{100}}},
 		Sites:          []inventory.Site{{Name: "dc1"}, {Name: "dc2", Role: "dr"}},
 	}
 }
@@ -135,8 +140,10 @@ func TestBuildFallbackTarget(t *testing.T) {
 func TestMissingDataIsReviewNeverReady(t *testing.T) {
 	inv := &inventory.Inventory{Hosts: []inventory.Host{{Name: "bare"}}, VNFs: []inventory.VNF{{Name: "v"}}, Storage: []inventory.Storage{{Name: "s"}}}
 	for _, f := range Evaluate(inv) {
-		// An absent depends_on means "no dependencies", so that rule is legitimately Ready.
-		if f.Severity == report.Ready && f.ID != "vnf-deps-001" {
+		// An absent depends_on means "no dependencies" and an absent
+		// compliance_required means "not in compliance scope", so those
+		// rules are legitimately Ready.
+		if f.Severity == report.Ready && f.ID != "vnf-deps-001" && f.ID != "compliance-001" {
 			t.Errorf("%s is Ready on an inventory with no data", f.ID)
 		}
 		if f.Severity == report.Blocked {
@@ -509,6 +516,7 @@ func TestStorageRules(t *testing.T) {
 		}{{"low", report.Ready}, {"ultra-low", report.Ready}, {"medium", report.Review}, {"high", report.Review}, {"", report.Review}, {"???", report.Review}} {
 			inv := goodInventory()
 			inv.Storage[0].LatencyClass = tc.class
+			inv.Storage[0].P99LatencyUs = nil // otherwise the class is derived
 			want(t, sev(t, inv, "storage-001"), tc.sev, "")
 		}
 	})

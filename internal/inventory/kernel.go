@@ -59,7 +59,8 @@ func (h *Host) applyKernelCmdline() {
 		return
 	}
 	var (
-		isol, nohz      *string
+		isol, nohz, rcu *string
+		smt             *bool
 		pageSize        = "2M" // x86 default_hugepagesz
 		count1G, count2 *int
 		cstate          *int
@@ -79,6 +80,12 @@ func (h *Host) applyKernelCmdline() {
 		case "nohz_full":
 			v := val
 			nohz = &v
+		case "rcu_nocbs":
+			v := val
+			rcu = &v
+		case "nosmt":
+			f := false
+			smt = &f
 		case "default_hugepagesz", "hugepagesz":
 			pageSize = strings.ToUpper(val)
 		case "hugepages":
@@ -124,6 +131,12 @@ func (h *Host) applyKernelCmdline() {
 	}
 	if h.NohzFull == nil {
 		h.NohzFull = nohz
+	}
+	if h.RCUNocbs == nil {
+		h.RCUNocbs = rcu
+	}
+	if h.SMTEnabled == nil {
+		h.SMTEnabled = smt
 	}
 	if (count1G != nil || count2 != nil) && (h.Hugepages == nil || (h.Hugepages.Count1G == nil && h.Hugepages.Count2M == nil)) {
 		h.Hugepages = &Hugepages{Count1G: count1G, Count2M: count2}

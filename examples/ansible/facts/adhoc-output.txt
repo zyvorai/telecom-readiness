@@ -1,0 +1,40 @@
+kvm-core-01 | SUCCESS => {
+    "ansible_facts": {
+        "ansible_hostname": "kvm-core-01",
+        "ansible_processor": [
+            "0",
+            "AuthenticAMD",
+            "AMD EPYC 7543 32-Core Processor"
+        ],
+        "ansible_processor_count": 1,
+        "ansible_processor_cores": 32,
+        "ansible_processor_threads_per_core": 1,
+        "ansible_processor_vcpus": 32,
+        "ansible_memtotal_mb": 257000,
+        "ansible_kernel": "5.14.0-362.el9.x86_64",
+        "ansible_cmdline": {
+            "ro": true,
+            "hugepagesz": [
+                "1G",
+                "2M"
+            ],
+            "hugepages": [
+                "16",
+                "1024"
+            ]
+        },
+        "ansible_interfaces": [
+            "enp65s0f0"
+        ],
+        "ansible_enp65s0f0": {
+            "device": "enp65s0f0",
+            "module": "mlx5_core",
+            "pciid": "0000:41:00.0",
+            "mtu": 9000,
+            "speed": 100000,
+            "type": "ether",
+            "active": true
+        }
+    },
+    "changed": false
+}

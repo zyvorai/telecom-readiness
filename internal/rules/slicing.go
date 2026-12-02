@@ -36,14 +36,7 @@ func sliceRules(c *context) []report.Finding {
 				kind += " operator-specific"
 			}
 		}
-		var served []string
-		for _, v := range c.inv.VNFs {
-			for _, s := range v.Slices {
-				if s == sl.Name {
-					served = append(served, v.Name)
-				}
-			}
-		}
+		served := c.sliceVNFs[sl.Name]
 		desc = append(desc, fmt.Sprintf("%s (%s, %d VNF(s))", sl.Name, kind, len(served)))
 
 		if sl.SST == nil {

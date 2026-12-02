@@ -27,3 +27,13 @@ run-example: build
 
 run-example-md: build
 	./$(BINARY) scan --inventory examples/inventory.json --format markdown
+
+.PHONY: race bench docs
+race:
+	go test -race ./...
+
+bench:
+	go test -run xxx -bench . -benchtime 5x -benchmem ./internal/rules ./internal/inventory
+
+docs:
+	go run . rules docs > docs/rules.md

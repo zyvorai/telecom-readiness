@@ -1,0 +1,183 @@
+---
+# Sample remediation playbook for findings from telecom-readiness.
+#
+# It is a starting point, not a turnkey fix: review every variable against
+# your hardware and change process first. Each task is tagged with the rule
+# IDs it addresses, so you can run only what a report flagged:
+#
+#   telecom-readiness scan --inventory inv.json --format json > report.json
+#   ansible-playbook -i hosts.ini remediate-host.yml --tags latency-001,latency-005 --check --diff
+#
+# Targets RHEL-family KVM hosts (tuned, grubby, linuxptp). Kernel argument
+# changes need a reboot, which only happens with -e allow_reboot=true.
+
+- name: Tune KVM hosts for telco workloads
+  hosts: "{{ target_hosts | default('kvm_hosts') }}"
+  become: true
+  vars:
+    # Isolated CPUs for VNF vCPUs; everything else is housekeeping. Keep CPU 0
+    # and its SMT sibling out of this list (latency-005).
+    isolated_cores: "4-31,36-63"
+    housekeeping_cores: "0-3,32-35"
+    hugepages_1g: 64
+    allow_reboot: false
+    ptp_interface: ens1f0
+    ptp_domain: 24
+    sriov_pfs: []           # e.g. [{name: ens1f0, num_vfs: 16}]
+  handlers:
+    - name: Reboot to apply kernel arguments
+      ansible.builtin.reboot:
+        reboot_timeout: 1800
+      when: allow_reboot | bool
+      listen: kernel args changed
+      tags: [latency-001, latency-005, hugepages-001, hw-iommu-001]
+
+    - name: Restart irqbalance
+      ansible.builtin.service:
+        name: irqbalance
+        state: restarted
+      tags: [latency-002, latency-006]
+
+    - name: Restart ptp4l
+      ansible.builtin.service:
+        name: ptp4l
+        state: restarted
+      tags: [timing-001, timing-002]
+
+  tasks:
+    - name: Install tuned cpu-partitioning profile
+      ansible.builtin.package:
+        name: [tuned, tuned-profiles-cpu-partitioning]
+        state: present
+      tags: [latency-001, latency-005, cpu-power-001, ran-power-001]
+
+    - name: Set isolated cores for cpu-partitioning (isolcpus, nohz_full, rcu_nocbs, IRQ and governor tuning)
+      ansible.builtin.copy:
+        dest: /etc/tuned/cpu-partitioning-variables.conf
+        content: |
+          # Managed by telecom-readiness remediate-host.yml
+          isolated_cores={{ isolated_cores }}
+          no_balance_cores={{ isolated_cores }}
+        mode: "0644"
+      tags: [latency-001, latency-005, cpu-power-001, ran-power-001]
+
+    - name: Activate the cpu-partitioning profile
+      ansible.builtin.command: tuned-adm profile cpu-partitioning
+      register: tuned_profile
+      changed_when: tuned_profile.rc == 0
+      notify: kernel args changed
+      tags: [latency-001, latency-005, cpu-power-001, ran-power-001]
+
+    - name: Add IOMMU and 1G huge page kernel arguments
+      ansible.builtin.command: >-
+        grubby --update-kernel=ALL
+        --args="intel_iommu=on iommu=pt default_hugepagesz=1G hugepagesz=1G hugepages={{ hugepages_1g }}
+        intel_idle.max_cstate=1 processor.max_cstate=1"
+      register: grubby
+      changed_when: grubby.rc == 0
+      notify: kernel args changed
+      tags: [hw-iommu-001, hugepages-001, hugepages-002, cpu-power-001, ran-power-001]
+
+    - name: Keep irqbalance off isolated cores
+      ansible.builtin.lineinfile:
+        path: /etc/sysconfig/irqbalance
+        regexp: '^#?IRQBALANCE_BANNED_CPULIST='
+        line: "IRQBALANCE_BANNED_CPULIST={{ isolated_cores }}"
+        create: true
+        mode: "0644"
+      notify: Restart irqbalance
+      tags: [latency-002, latency-006]
+
+    - name: Disable turbo for a fixed CPU frequency (intel_pstate)
+      ansible.builtin.copy:
+        dest: /etc/tmpfiles.d/telecom-no-turbo.conf
+        content: "w /sys/devices/system/cpu/intel_pstate/no_turbo - - - - 1\n"
+        mode: "0644"
+      tags: [ran-power-001]
+
+    - name: Install linuxptp
+      ansible.builtin.package:
+        name: linuxptp
+        state: present
+      tags: [timing-001, timing-002]
+
+    - name: Configure ptp4l with the ITU-T G.8275.1 telecom profile
+      ansible.builtin.copy:
+        dest: /etc/ptp4l.conf
+        content: |
+          # Managed by telecom-readiness remediate-host.yml (G.8275.1, T-TSC; linuxptp >= 3.1)
+          [global]
+          domainNumber            {{ ptp_domain }}
+          dataset_comparison      G.8275.x
+          G.8275.defaultDS.localPriority 128
+          network_transport       L2
+          ptp_dst_mac             01:80:C2:00:00:0E
+          p2p_dst_mac             01:80:C2:00:00:0E
+          fault_reset_interval    -4
+          logAnnounceInterval     -3
+          logSyncInterval         -4
+          logMinDelayReqInterval  -4
+          announceReceiptTimeout  3
+          serverOnly              0
+          clientOnly              1
+          tx_timestamp_timeout    50
+          [{{ ptp_interface }}]
+        mode: "0644"
+      notify: Restart ptp4l
+      tags: [timing-001, timing-002]
+
+    - name: Enable ptp4l and phc2sys
+      ansible.builtin.service:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop: [ptp4l, phc2sys]
+      tags: [timing-001, timing-002]
+
+    - name: Create SR-IOV VFs
+      ansible.builtin.shell: |
+        set -eu
+        f=/sys/class/net/{{ item.name }}/device/sriov_numvfs
+        if [ "$(cat "$f")" != "{{ item.num_vfs }}" ]; then
+          echo 0 > "$f"
+          echo {{ item.num_vfs }} > "$f"
+          echo changed
+        fi
+      register: vfs
+      changed_when: "'changed' in vfs.stdout"
+      loop: "{{ sriov_pfs }}"
+      tags: [hw-sriov-001, hw-sriov-002]
+
+    - name: Enforce VF spoof checking
+      ansible.builtin.shell: |
+        set -eu
+        for vf in $(seq 0 $(( {{ item.num_vfs }} - 1 ))); do
+          ip link set dev {{ item.name }} vf "$vf" spoofchk on
+        done
+      changed_when: false
+      loop: "{{ sriov_pfs }}"
+      tags: [hw-sriov-003]
+
+- name: Prepare guests for KVM
+  hosts: "{{ target_guests | default('vnf_guests') }}"
+  become: true
+  tasks:
+    - name: Install qemu-guest-agent
+      ansible.builtin.package:
+        name: qemu-guest-agent
+        state: present
+      tags: [guest-agent-001]
+
+    - name: Enable qemu-guest-agent
+      ansible.builtin.service:
+        name: qemu-guest-agent
+        enabled: true
+        state: started
+      tags: [guest-agent-001]
+
+    - name: Ensure virtio drivers are in the initramfs
+      ansible.builtin.copy:
+        dest: /etc/dracut.conf.d/virtio.conf
+        content: 'add_drivers+=" virtio_blk virtio_net virtio_scsi virtio_pci "\n'
+        mode: "0644"
+      tags: [vnf-guest-001]
