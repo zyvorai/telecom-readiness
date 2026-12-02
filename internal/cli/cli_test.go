@@ -159,3 +159,125 @@ func TestVersionAndHelp(t *testing.T) {
 		t.Errorf("help: %d %q", code, out)
 	}
 }
+
+func TestMarkdownAndHTMLFormats(t *testing.T) {
+	code, out, _ := run("scan", "--inventory", sample, "--format", "markdown")
+	if code != ExitOK || !strings.HasPrefix(out, "# Telecom Readiness Report: metro-east-5g-core") {
+		t.Errorf("markdown: %d %q", code, out[:min(len(out), 80)])
+	}
+	code, out, _ = run("scan", "--demo", "--format", "html")
+	if code != ExitOK || !strings.HasPrefix(out, "<!DOCTYPE html>") {
+		t.Errorf("html: %d", code)
+	}
+	path := filepath.Join(t.TempDir(), "report.html")
+	code, out, errOut := run("scan", "--demo", "--out", path, "--format", "markdown")
+	if code != ExitOK || !strings.Contains(errOut, "Report written") || strings.Contains(out, "Report written") {
+		t.Errorf("--out with markdown stdout: %d %q", code, errOut)
+	}
+	data, _ := os.ReadFile(path)
+	if !strings.HasPrefix(string(data), "<!DOCTYPE html>") {
+		t.Error("--out format should follow the .html extension")
+	}
+}
+
+func TestSampleInventoryExercisesNewRules(t *testing.T) {
+	_, out, _ := run("scan", "--inventory", sample, "--format", "json")
+	var r report.Report
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]report.Severity{}
+	for _, f := range r.Findings {
+		got[f.ID] = f.Severity
+	}
+	for id, sev := range map[string]report.Severity{
+		"numa-001": report.Blocked, "cpu-pin-001": report.Review, "hw-sriov-002": report.Blocked,
+		"timing-001": report.Blocked, "cpu-power-001": report.Blocked, "slice-001": report.Review,
+		"dr-001": report.Review, "net-mtu-001": report.Review, "hw-iommu-001": report.Review,
+		"dpdk-002": report.Review, "storage-004": report.Review,
+	} {
+		if got[id] != sev {
+			t.Errorf("%s = %s, want %s", id, got[id], sev)
+		}
+	}
+}
+
+func TestImportOpenStack(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "inv.json")
+	code, _, errOut := run("import", "--from", "openstack", "--in", "../../examples/openstack/servers-detail.json",
+		"--hypervisors", "../../examples/openstack/hypervisors.json", "--estate", "east", "--out", out)
+	if code != ExitOK {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if !strings.Contains(errOut, "2 host(s), 2 VNF(s)") {
+		t.Errorf("stderr = %q", errOut)
+	}
+	// The generated inventory must scan cleanly.
+	code, stdout, errOut := run("scan", "--inventory", out, "--format", "json")
+	if code != ExitOK {
+		t.Fatalf("scan of imported inventory: %d %s", code, errOut)
+	}
+	var r report.Report
+	if err := json.Unmarshal([]byte(stdout), &r); err != nil || r.Target != "east" {
+		t.Errorf("report: %v %q", err, r.Target)
+	}
+}
+
+func TestImportVNFDToStdoutAndMerge(t *testing.T) {
+	code, out, errOut := run("import", "--from", "vnfd", "--in", "../../examples/vnfd/upf_vnfd.yaml", "--in", "../../examples/vnfd/legacy_fw_vnfd.json")
+	if code != ExitOK {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	var inv struct {
+		Estate string            `json:"estate"`
+		Hosts  []json.RawMessage `json:"hosts"`
+		VNFs   []struct {
+			Name string `json:"name"`
+		} `json:"vnfs"`
+	}
+	if err := json.Unmarshal([]byte(out), &inv); err != nil {
+		t.Fatal(err)
+	}
+	if inv.Estate != "vnfd-import" || len(inv.VNFs) != 3 || inv.Hosts == nil {
+		t.Errorf("%+v", inv)
+	}
+
+	merged := filepath.Join(t.TempDir(), "m.json")
+	code, _, errOut = run("import", "--from", "openstack", "--in", "../../examples/openstack/server-list.json", "--merge", sample, "--out", merged)
+	if code != ExitOK || !strings.Contains(errOut, "5 host(s), 8 VNF(s)") {
+		t.Errorf("merge: %d %q", code, errOut)
+	}
+	// Merging the same VNFs twice is an error.
+	code, _, errOut = run("import", "--from", "openstack", "--in", "../../examples/openstack/server-list.json", "--merge", merged)
+	if code != ExitError || !strings.Contains(errOut, "exists in both") {
+		t.Errorf("duplicate merge: %d %q", code, errOut)
+	}
+}
+
+func TestImportErrors(t *testing.T) {
+	for _, args := range [][]string{
+		{"import"},
+		{"import", "--in", "x.json"},
+		{"import", "--from", "tosca", "--in", "x"},
+		{"import", "--from", "openstack", "--in", "a", "--in", "b"},
+		{"import", "--from", "vnfd", "--in", "a", "--hypervisors", "h"},
+		{"import", "--from", "vnfd", "--in", "a", "extra"},
+	} {
+		if code, _, _ := run(args...); code != ExitUsage {
+			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	os.WriteFile(bad, []byte("{"), 0o644)
+	for _, args := range [][]string{
+		{"import", "--from", "openstack", "--in", bad},
+		{"import", "--from", "openstack", "--in", "missing.json"},
+		{"import", "--from", "vnfd", "--in", bad},
+		{"import", "--from", "openstack", "--in", "../../examples/openstack/server-list.json", "--merge", bad},
+	} {
+		if code, _, _ := run(args...); code != ExitError {
+			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+}

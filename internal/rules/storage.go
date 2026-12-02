@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/zyvorai/telecom-readiness/internal/inventory"
 	"github.com/zyvorai/telecom-readiness/internal/report"
 )
 
@@ -31,6 +32,73 @@ var (
 	}
 )
 
+var storVNFSpec = spec{
+	id: "storage-004", category: "Storage",
+	titleOK:    "VNF volumes on a suitable latency class",
+	titleIssue: "VNF storage latency class mismatches",
+	okFix:      "No action required.",
+	fix:        "Move latency-sensitive VNF volumes to low-latency (NVMe / SSD-backed Ceph RBD) backends through Atlas, and report storage_backend for every VNF.",
+}
+
+// Latency class thresholds for measured p99 latency (µs).
+const (
+	lowLatencyMaxUs    = 1000
+	mediumLatencyMaxUs = 10000
+)
+
+// effectiveClass normalises latency_class, deriving it from p99_latency_us
+// when not declared. Returns "" when unknown.
+func effectiveClass(s inventory.Storage) string {
+	switch c := strings.ToLower(strings.TrimSpace(s.LatencyClass)); c {
+	case "low", "ultra-low", "ultra_low":
+		return "low"
+	case "medium", "standard":
+		return "medium"
+	case "high":
+		return "high"
+	case "":
+	default:
+		return c
+	}
+	switch {
+	case s.P99LatencyUs == nil:
+		return ""
+	case *s.P99LatencyUs <= lowLatencyMaxUs:
+		return "low"
+	case *s.P99LatencyUs <= mediumLatencyMaxUs:
+		return "medium"
+	}
+	return "high"
+}
+
+func vnfStorage(c *context) report.Finding {
+	chk := newCheck()
+	if len(c.inv.VNFs) == 0 {
+		return storVNFSpec.notReported("VNFs")
+	}
+	byName := map[string]inventory.Storage{}
+	for _, s := range c.inv.Storage {
+		byName[s.Name] = s
+	}
+	for _, v := range c.inv.VNFs {
+		if v.StorageBackend == "" {
+			chk.flag(report.Review, v.Name, "storage_backend not reported")
+			continue
+		}
+		class := effectiveClass(byName[v.StorageBackend])
+		sens := c.sensitive(v)
+		switch {
+		case class == "":
+			chk.flag(report.Review, v.Name, fmt.Sprintf("latency class of %s unknown", v.StorageBackend))
+		case sens && class == "high":
+			chk.flag(report.Blocked, v.Name, fmt.Sprintf("latency-sensitive VNF on high-latency backend %s", v.StorageBackend))
+		case sens && class != "low":
+			chk.flag(report.Review, v.Name, fmt.Sprintf("latency-sensitive VNF on %s-latency backend %s", class, v.StorageBackend))
+		}
+	}
+	return storVNFSpec.build(chk, fmt.Sprintf("All %d VNF(s) report a backend; latency-sensitive VNFs use low-latency storage.", len(c.inv.VNFs)), "")
+}
+
 // Backends Atlas manages natively.
 var atlasNative = map[string]bool{"nvme": true, "ceph": true, "ceph-rbd": true, "rbd": true, "zfs": true}
 
@@ -43,17 +111,22 @@ func storageRules(c *context) []report.Finding {
 			storLatSpec.notReported("storage"),
 			storMPSpec.notReported("storage"),
 			storAtlasSpec.notReported("storage"),
+			storVNFSpec.notReported("storage"),
 		}
 	}
 	lat, mp, atlas := newCheck(), newCheck(), newCheck()
 	for _, s := range c.inv.Storage {
 		typ := strings.ToLower(strings.TrimSpace(s.Type))
 
-		switch strings.ToLower(strings.TrimSpace(s.LatencyClass)) {
-		case "low", "ultra-low", "ultra_low":
+		class := effectiveClass(s)
+		switch class {
+		case "low":
+			if s.LatencyClass != "" && s.P99LatencyUs != nil && *s.P99LatencyUs > lowLatencyMaxUs {
+				lat.flag(report.Review, s.Name, fmt.Sprintf("declared low latency but measured p99 is %d µs", *s.P99LatencyUs))
+			}
 		case "":
 			lat.flag(report.Review, s.Name, "latency class not reported")
-		case "medium", "standard":
+		case "medium":
 			lat.flag(report.Review, s.Name, "medium latency class; unsuitable for latency-sensitive VNF volumes")
 		case "high":
 			lat.flag(report.Review, s.Name, "high latency class; keep off the VNF data path")
@@ -84,5 +157,6 @@ func storageRules(c *context) []report.Finding {
 		storLatSpec.build(lat, fmt.Sprintf("All %d storage backend(s) report a low latency class.", n), ""),
 		storMPSpec.build(mp, fmt.Sprintf("Multipath confirmed on all block-attached backends (%d backend(s) checked).", n), ""),
 		storAtlasSpec.build(atlas, fmt.Sprintf("All %d storage backend(s) are NVMe, Ceph or ZFS, which Atlas manages natively.", n), ""),
+		vnfStorage(c),
 	}
 }

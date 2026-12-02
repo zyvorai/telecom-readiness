@@ -15,35 +15,47 @@ func s(v string) *string { return &v }
 // goodHost is a fully reported, fully ready host.
 func goodHost(name string) inventory.Host {
 	return inventory.Host{
-		Name: name, Platform: "VMware ESXi",
+		Name: name, Platform: "VMware ESXi", Site: "dc1",
 		CPU:       inventory.CPU{Model: "Xeon", Cores: i(32)},
 		NUMANodes: i(2),
 		Hugepages: &inventory.Hugepages{Count1G: i(16)},
 		Isolcpus:  s("4-31"), NohzFull: s("4-31"), IRQAffinityConfigured: b(true),
+		IOMMUEnabled: b(true), SMTEnabled: b(true), CPUGovernor: "performance", MaxCState: i(1),
 		KernelVersion: "5.14.0-362.el9", BTFPresent: b(true),
 		EBPFCapabilities: []string{"bpf", "xdp", "tc"},
+		DPDKVersion:      "23.11.1",
+		TimeSync:         &inventory.TimeSync{Protocol: "ptp", PTPProfile: "G.8275.1", Synced: b(true)},
 		NICs: []inventory.NIC{{
-			Name: "n0", SRIOVCapable: b(true), SRIOVMaxVFs: i(64), SRIOVVFsCreated: i(8),
-			DPDKSupported: b(true), DPDKBoundDriver: "vfio-pci", NUMANode: i(0),
+			Name: "n0", SRIOVCapable: b(true), SRIOVMaxVFs: i(64), SRIOVVFsCreated: i(8), SRIOVVFsInUse: i(2),
+			DPDKSupported: b(true), DPDKBoundDriver: "vfio-pci", NUMANode: i(0), MTU: i(9000),
 		}},
 	}
 }
 
 func goodVNF(name string) inventory.VNF {
-	return inventory.VNF{Name: name, GuestOS: "RHEL 9", DriverModel: "virtio", TPM: b(true), SecureBoot: b(true)}
+	return inventory.VNF{Name: name, GuestOS: "RHEL 9", DriverModel: "virtio", TPM: b(true), SecureBoot: b(true),
+		Host: "h1", NUMANode: i(0), CPUPolicy: "dedicated", CPUThreadPolicy: "isolate",
+		Interfaces:     []inventory.Interface{{Name: "n3", Type: "sriov-vf", HostNIC: "n0", MTU: i(9000)}},
+		StorageBackend: "nvme0", DRStrategy: "active-standby", DRSite: "dc2"}
 }
 
 func goodStorage() inventory.Storage {
-	return inventory.Storage{Name: "nvme0", Type: "nvme", Multipath: b(true), LatencyClass: "low"}
+	return inventory.Storage{Name: "nvme0", Type: "nvme", Multipath: b(true), LatencyClass: "low", Replication: "async", ReplicationSite: "dc2"}
 }
 
 func goodInventory() *inventory.Inventory {
+	v := goodVNF("v1")
+	v.PinnedCPUs = "4-7"
+	v.Slices = []string{"urllc"}
+	v.DPDKVersion = "23.11"
 	return &inventory.Inventory{
 		Estate:         "e",
 		Hosts:          []inventory.Host{goodHost("h1")},
-		VNFs:           []inventory.VNF{goodVNF("v1")},
+		VNFs:           []inventory.VNF{v},
 		Storage:        []inventory.Storage{goodStorage()},
 		LatencyTargets: []inventory.LatencyTarget{{Name: "urllc", MaxLatencyUs: i(500), Hosts: []string{"h1"}}},
+		Slices:         []inventory.Slice{{Name: "urllc", SST: i(2), LatencyTarget: "urllc"}},
+		Sites:          []inventory.Site{{Name: "dc1"}, {Name: "dc2", Role: "dr"}},
 	}
 }
 
@@ -71,7 +83,7 @@ func want(t *testing.T, f report.Finding, severity report.Severity, descContains
 	if descContains != "" && !strings.Contains(f.Description, descContains) {
 		t.Errorf("%s: description %q does not contain %q", f.ID, f.Description, descContains)
 	}
-	if f.Severity != report.Ready && len(f.Affected) == 0 && !strings.Contains(f.Description, "not reported") && !strings.Contains(f.Description, "no latency targets") {
+	if f.Severity != report.Ready && len(f.Affected) == 0 && !strings.HasPrefix(f.Description, estateWide+":") {
 		t.Errorf("%s: non-Ready finding should list affected entities", f.ID)
 	}
 }
@@ -102,7 +114,9 @@ func TestFindingIDsUniqueAndComplete(t *testing.T) {
 	}
 	for _, id := range []string{"host-001", "hw-sriov-001", "dpdk-001", "hugepages-001", "vnf-guest-001", "vnf-os-001",
 		"vnf-security-001", "vnf-deps-001", "latency-001", "latency-002", "latency-003", "latency-004",
-		"ebpf-001", "ebpf-002", "storage-001", "storage-002", "storage-003"} {
+		"ebpf-001", "ebpf-002", "storage-001", "storage-002", "storage-003",
+		"numa-001", "cpu-pin-001", "slice-001", "hw-sriov-002", "hw-iommu-001", "dpdk-002", "net-mtu-001",
+		"cpu-power-001", "timing-001", "storage-004", "dr-001"} {
 		if !seen[id] {
 			t.Errorf("missing rule %s", id)
 		}
@@ -136,8 +150,14 @@ func TestEmptySectionsAreReview(t *testing.T) {
 	for _, id := range []string{"vnf-guest-001", "vnf-os-001", "vnf-security-001", "vnf-deps-001", "storage-001", "storage-002", "storage-003"} {
 		want(t, find(t, Evaluate(inv), id), report.Review, "not reported")
 	}
-	none := &inventory.Inventory{VNFs: []inventory.VNF{goodVNF("v")}} // no hosts
-	for _, id := range []string{"host-001", "hw-sriov-001", "dpdk-001", "hugepages-001", "latency-001", "ebpf-001", "ebpf-002"} {
+	for _, id := range []string{"numa-001", "cpu-pin-001", "storage-004"} {
+		want(t, find(t, Evaluate(&inventory.Inventory{Hosts: []inventory.Host{goodHost("h")}}), id), report.Review, "not reported")
+	}
+	v := goodVNF("v")
+	v.Host, v.Interfaces = "", nil
+	none := &inventory.Inventory{VNFs: []inventory.VNF{v}} // no hosts
+	for _, id := range []string{"host-001", "hw-sriov-001", "dpdk-001", "hugepages-001", "latency-001", "ebpf-001", "ebpf-002",
+		"hw-sriov-002", "hw-iommu-001", "dpdk-002", "net-mtu-001", "cpu-power-001", "timing-001"} {
 		want(t, find(t, Evaluate(none), id), report.Review, "not reported")
 	}
 }

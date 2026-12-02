@@ -14,7 +14,7 @@ import (
 )
 
 // Version is the CLI version.
-const Version = "v0.2.0"
+const Version = "v0.3.0"
 
 // Exit codes.
 const (
@@ -28,16 +28,27 @@ const usageText = `Zyvor Telecom Readiness
 
 Usage:
   telecom-readiness scan --demo [--out report.json]
-  telecom-readiness scan --inventory file.json [--out report.json] [--format text|json] [--fail-on blocked|review]
+  telecom-readiness scan --inventory file.json [--out report.json] [--format text|json|markdown|html] [--fail-on blocked|review]
+  telecom-readiness import --from openstack --in servers.json [--hypervisors hypervisors.json] [--estate name] [--merge base.json] [--out inventory.json]
+  telecom-readiness import --from vnfd --in vnfd.yaml [--in another.yaml ...] [--estate name] [--merge base.json] [--out inventory.json]
   telecom-readiness version
 
 Flags for scan:
   --demo               run the built-in sample assessment
   --inventory file     assess an inventory JSON file (see README for the schema)
-  --out file           also write the report as JSON to file
-  --format text|json   stdout format (default text)
+  --out file           also write the report to file; format follows the extension
+                       (.md markdown, .html html, .txt text, anything else JSON)
+  --format f           stdout format: text (default), json, markdown, html
   --fail-on level      exit with status 3 when a finding at or above level
                        (blocked or review) exists; useful in CI
+
+Flags for import:
+  --from openstack|vnfd  source format (see README "Importing")
+  --in file              source file (repeatable for vnfd)
+  --hypervisors file     optional OpenStack hypervisor export
+  --estate name          estate name for the generated inventory
+  --merge file           add imported hosts/VNFs to an existing inventory
+  --out file             write the inventory here (default stdout)
 
 Exit status: 0 ok, 1 error, 2 usage, 3 --fail-on threshold reached.
 `
@@ -51,6 +62,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "scan":
 		return runScan(args[1:], stdout, stderr)
+	case "import":
+		return runImport(args[1:], stdout, stderr)
 	case "version", "--version":
 		fmt.Fprintf(stdout, "telecom-readiness %s\n", Version)
 		return ExitOK
@@ -68,7 +81,7 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	demo := fs.Bool("demo", false, "run demo assessment")
 	invPath := fs.String("inventory", "", "path to inventory JSON")
 	out := fs.String("out", "", "write report JSON to file")
-	format := fs.String("format", "text", "stdout format: text or json")
+	format := fs.String("format", "text", "stdout format: text, json, markdown or html")
 	failOn := fs.String("fail-on", "", "exit 3 when a finding of this severity or worse exists: blocked or review")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -87,8 +100,10 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		return usageErr("--demo and --inventory are mutually exclusive")
 	case !*demo && *invPath == "":
 		return usageErr("scan needs --demo or --inventory")
-	case *format != "text" && *format != "json":
-		return usageErr(fmt.Sprintf("unknown --format %q (want text or json)", *format))
+	}
+	outFormat, err := report.ParseFormat(*format)
+	if err != nil {
+		return usageErr(err.Error())
 	}
 	var threshold report.Severity
 	switch strings.ToLower(*failOn) {
@@ -118,23 +133,17 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			return ExitError
 		}
-		// Keep stdout clean for --format json.
-		if *format == "json" {
-			fmt.Fprintf(stderr, "Report written to %s\n", *out)
-		} else {
+		// Keep stdout clean for machine-readable formats.
+		if outFormat == report.FormatText {
 			fmt.Fprintf(stdout, "Report written to %s\n", *out)
+		} else {
+			fmt.Fprintf(stderr, "Report written to %s\n", *out)
 		}
 	}
 
-	if *format == "json" {
-		data, err := report.JSON(rep)
-		if err != nil {
-			fmt.Fprintf(stderr, "error: encoding report: %v\n", err)
-			return ExitError
-		}
-		fmt.Fprintf(stdout, "%s\n", data)
-	} else {
-		report.WriteText(stdout, rep)
+	if err := report.Render(stdout, rep, outFormat); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return ExitError
 	}
 
 	if threshold != "" && rep.Worst().Rank() >= threshold.Rank() {

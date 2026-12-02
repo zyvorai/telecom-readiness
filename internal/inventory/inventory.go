@@ -27,97 +27,6 @@ const SchemaVersion = 1
 // maxInventoryBytes bounds how much of an inventory file is read.
 const maxInventoryBytes = 64 << 20
 
-// Inventory is the root document.
-type Inventory struct {
-	SchemaVersion  int             `json:"schema_version,omitempty"`
-	Estate         string          `json:"estate"`
-	SourcePlatform string          `json:"source_platform,omitempty"` // e.g. VMware, OpenStack
-	Hosts          []Host          `json:"hosts"`
-	VNFs           []VNF           `json:"vnfs"`
-	Storage        []Storage       `json:"storage"`
-	LatencyTargets []LatencyTarget `json:"latency_targets,omitempty"`
-}
-
-// Host is a hypervisor / compute node.
-type Host struct {
-	Name     string `json:"name"`
-	Platform string `json:"platform,omitempty"` // source platform, e.g. VMware ESXi, OpenStack Nova
-
-	CPU       CPU        `json:"cpu"`
-	NUMANodes *int       `json:"numa_nodes,omitempty"`
-	Hugepages *Hugepages `json:"hugepages,omitempty"`
-
-	// Kernel cmdline / scheduling. A nil pointer means "not reported"; an
-	// empty string, "none" or "-" means "reported as not configured".
-	Isolcpus              *string `json:"isolcpus,omitempty"`
-	NohzFull              *string `json:"nohz_full,omitempty"`
-	IRQAffinityConfigured *bool   `json:"irq_affinity_configured,omitempty"`
-
-	// eBPF readiness for Netra.
-	KernelVersion    string   `json:"kernel_version,omitempty"`
-	BTFPresent       *bool    `json:"btf_present,omitempty"`
-	EBPFCapabilities []string `json:"ebpf_capabilities,omitempty"` // e.g. bpf, xdp, tc, kprobe
-
-	NICs []NIC `json:"nics,omitempty"`
-}
-
-// CPU describes the host processor.
-type CPU struct {
-	Model   string `json:"model,omitempty"`
-	Cores   *int   `json:"cores,omitempty"`
-	Sockets *int   `json:"sockets,omitempty"`
-}
-
-// Hugepages holds the number of pre-allocated huge pages per size.
-type Hugepages struct {
-	Count2M *int `json:"count_2m,omitempty"`
-	Count1G *int `json:"count_1g,omitempty"`
-}
-
-// NIC is a physical network adapter (or port) on a host.
-type NIC struct {
-	Name   string `json:"name"`
-	Vendor string `json:"vendor,omitempty"`
-	Model  string `json:"model,omitempty"`
-	Driver string `json:"driver,omitempty"`
-
-	SRIOVCapable    *bool `json:"sriov_capable,omitempty"`
-	SRIOVMaxVFs     *int  `json:"sriov_max_vfs,omitempty"`
-	SRIOVVFsCreated *int  `json:"sriov_vfs_created,omitempty"`
-
-	DPDKSupported   *bool  `json:"dpdk_supported,omitempty"`
-	DPDKBoundDriver string `json:"dpdk_bound_driver,omitempty"` // vfio-pci, uio_pci_generic, ...
-	NUMANode        *int   `json:"numa_node,omitempty"`
-	SpeedGbps       *int   `json:"speed_gbps,omitempty"`
-}
-
-// VNF is a virtual network function (a guest VM, or later a CNF).
-type VNF struct {
-	Name               string   `json:"name"`
-	Type               string   `json:"type,omitempty"` // vEPC, vIMS, vUPF, vFW, ...
-	GuestOS            string   `json:"guest_os,omitempty"`
-	DriverModel        string   `json:"driver_model,omitempty"` // virtio, sriov-vf, vendor_pv (vmxnet3, pvscsi, ...)
-	TPM                *bool    `json:"tpm,omitempty"`
-	SecureBoot         *bool    `json:"secure_boot,omitempty"`
-	ComplianceRequired bool     `json:"compliance_required,omitempty"`
-	DependsOn          []string `json:"depends_on,omitempty"`
-}
-
-// Storage is a storage backend used by the estate.
-type Storage struct {
-	Name         string `json:"name"`
-	Type         string `json:"type,omitempty"` // nvme, ceph, zfs, fc, iscsi, nfs, vmfs, ...
-	Multipath    *bool  `json:"multipath,omitempty"`
-	LatencyClass string `json:"latency_class,omitempty"` // low, medium, high
-}
-
-// LatencyTarget declares a latency objective (e.g. a URLLC slice).
-type LatencyTarget struct {
-	Name         string   `json:"name"`
-	MaxLatencyUs *int     `json:"max_latency_us,omitempty"`
-	Hosts        []string `json:"hosts,omitempty"` // empty means every host
-}
-
 // Load reads and parses the inventory at path.
 func Load(path string) (*Inventory, error) {
 	f, err := os.Open(path)
@@ -153,6 +62,7 @@ func Parse(r io.Reader) (*Inventory, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, errors.New("invalid JSON: unexpected data after the top-level object")
 	}
+	inv.ApplyKernelCmdline()
 	if err := inv.Validate(); err != nil {
 		return nil, err
 	}
@@ -284,6 +194,8 @@ func (inv *Inventory) Validate() error {
 		}
 		storNames[s.Name] = true
 	}
+
+	inv.validateExtensions(storNames, bad, nonNeg)
 
 	for i, t := range inv.LatencyTargets {
 		where := fmt.Sprintf("latency_targets[%d]", i)

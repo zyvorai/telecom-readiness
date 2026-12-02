@@ -1,0 +1,32 @@
+[
+  {
+    "ID": "6f1c2a4e-1b7d-4f0e-9d3c-0a9a1f6b2c11",
+    "Name": "vepc-mme-1",
+    "Status": "ACTIVE",
+    "Task State": null,
+    "Power State": "Running",
+    "Networks": {"oam-net": ["10.20.0.11"], "s1-mme": ["172.16.1.11"]},
+    "Image Name": "rhel-9.2-vepc",
+    "Image ID": "1d7c3a0e-5a3b-4c8e-bf5e-7d9a2c4b6e01",
+    "Flavor Name": "vepc.large",
+    "Flavor ID": "3",
+    "Availability Zone": "az-east-1",
+    "Host": "compute-01",
+    "Properties": "vnf='vepc'"
+  },
+  {
+    "ID": "a2b4c6d8-2c4e-4a6b-8d0f-1b3d5f7a9c22",
+    "Name": "vims-cscf-1",
+    "Status": "ACTIVE",
+    "Task State": null,
+    "Power State": "Running",
+    "Networks": {"oam-net": ["10.20.0.21"]},
+    "Image Name": "vendor-ims-8.1",
+    "Image ID": "9e8d7c6b-5a49-4382-a1b0-c9d8e7f6a533",
+    "Flavor Name": "ims.medium",
+    "Flavor ID": "7",
+    "Availability Zone": "az-east-1",
+    "Host": "compute-02",
+    "Properties": ""
+  }
+]

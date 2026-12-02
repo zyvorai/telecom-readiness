@@ -8,6 +8,7 @@ package rules
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/zyvorai/telecom-readiness/internal/inventory"
@@ -24,10 +25,15 @@ func Evaluate(inv *inventory.Inventory) []report.Finding {
 	var out []report.Finding
 	out = append(out, hostRules(ctx)...)
 	out = append(out, networkRules(ctx)...)
+	out = append(out, networkCapacityRules(ctx)...)
 	out = append(out, vnfRules(ctx)...)
+	out = append(out, placementRules(ctx)...)
 	out = append(out, latencyRules(ctx)...)
+	out = append(out, platformRules(ctx)...)
+	out = append(out, sliceRules(ctx)...)
 	out = append(out, ebpfRules(ctx)...)
 	out = append(out, storageRules(ctx)...)
+	out = append(out, drRules(ctx)...)
 	return out
 }
 
@@ -48,10 +54,47 @@ type context struct {
 	critical map[string]bool
 	// inScope hosts are covered by any latency target (all hosts if none declared).
 	inScope map[string]bool
+	// hosts by name.
+	hosts map[string]*inventory.Host
+	// targetHosts: latency target name -> hosts it covers.
+	targetHosts map[string]map[string]bool
+	// urllcSlices are slices with SST 2 or a URLLC-critical latency target.
+	urllcSlices map[string]bool
+	// ranHosts run at least one RAN VNF (vDU/vCU/vRAN).
+	ranHosts map[string]bool
 }
 
 func newContext(inv *inventory.Inventory) *context {
-	c := &context{inv: inv, critical: map[string]bool{}, inScope: map[string]bool{}}
+	c := &context{inv: inv, critical: map[string]bool{}, inScope: map[string]bool{},
+		hosts: map[string]*inventory.Host{}, targetHosts: map[string]map[string]bool{},
+		urllcSlices: map[string]bool{}, ranHosts: map[string]bool{}}
+	for i := range inv.Hosts {
+		c.hosts[inv.Hosts[i].Name] = &inv.Hosts[i]
+	}
+	critTarget := map[string]bool{}
+	for _, t := range inv.LatencyTargets {
+		cov := map[string]bool{}
+		if len(t.Hosts) == 0 {
+			for _, h := range inv.Hosts {
+				cov[h.Name] = true
+			}
+		}
+		for _, h := range t.Hosts {
+			cov[h] = true
+		}
+		c.targetHosts[t.Name] = cov
+		critTarget[t.Name] = t.MaxLatencyUs != nil && *t.MaxLatencyUs <= urllcMaxLatencyUs
+	}
+	for _, sl := range inv.Slices {
+		if (sl.SST != nil && *sl.SST == sstURLLC) || critTarget[sl.LatencyTarget] {
+			c.urllcSlices[sl.Name] = true
+		}
+	}
+	for _, v := range inv.VNFs {
+		if v.Host != "" && ranTypeRe.MatchString(v.Type) {
+			c.ranHosts[v.Host] = true
+		}
+	}
 	if len(inv.LatencyTargets) == 0 {
 		for _, h := range inv.Hosts {
 			c.inScope[h.Name] = true
@@ -76,6 +119,46 @@ func newContext(inv *inventory.Inventory) *context {
 	return c
 }
 
+// sstURLLC is the standardised SST value for URLLC (3GPP TS 23.501).
+const sstURLLC = 2
+
+// ranTypeRe matches RAN VNF types such as vDU, vCU, O-DU, vRAN.
+var ranTypeRe = regexp.MustCompile(`(?i)(^|[^a-z])(v|o-?)?(du|cu|ran)([^a-z]|$)`)
+
+// sensitive reports whether a VNF is latency-sensitive: latency_sensitive
+// when reported, otherwise true when it serves a URLLC slice. Running on a
+// URLLC-critical host alone does not make a VNF sensitive (control-plane
+// functions often share those hosts).
+func (c *context) sensitive(v inventory.VNF) bool {
+	if v.LatencySensitive != nil {
+		return *v.LatencySensitive
+	}
+	for _, s := range v.Slices {
+		if c.urllcSlices[s] {
+			return true
+		}
+	}
+	return false
+}
+
+// vnf returns the VNF with the given name (zero value if absent).
+func (c *context) vnf(name string) inventory.VNF {
+	for _, v := range c.inv.VNFs {
+		if v.Name == name {
+			return v
+		}
+	}
+	return inventory.VNF{}
+}
+
+// sensitiveSeverity is Blocked for latency-sensitive VNFs, Review otherwise.
+func (c *context) sensitiveSeverity(v inventory.VNF) report.Severity {
+	if c.sensitive(v) {
+		return report.Blocked
+	}
+	return report.Review
+}
+
 // gapSeverity is the severity for a hard shortfall on a host: Blocked for
 // URLLC-critical hosts, Review otherwise.
 func (c *context) gapSeverity(host string) report.Severity {
@@ -84,6 +167,10 @@ func (c *context) gapSeverity(host string) report.Severity {
 	}
 	return report.Review
 }
+
+// estateWide is the pseudo-entity for estate-level issues; it is never
+// listed in Finding.Affected.
+const estateWide = "inventory"
 
 // check accumulates issues for one rule.
 type check struct {
@@ -104,7 +191,7 @@ func (c *check) flag(sev report.Severity, who, msg string) {
 		return
 	}
 	c.issues = append(c.issues, who+": "+msg)
-	if !c.seen[who] {
+	if who != estateWide && !c.seen[who] {
 		c.seen[who] = true
 		c.affected = append(c.affected, who)
 	}

@@ -1,0 +1,67 @@
+# ETSI NFV SOL006 VNF descriptor (OSM Release NINE+ style).
+vnfd:
+  id: acme_upf_vnfd
+  product-name: Acme vUPF
+  provider: Acme Networks
+  version: "3.2"
+  mgmt-cp: upf-mgmt-ext
+  virtual-compute-desc:
+    - id: upf-dp-compute
+      virtual-cpu:
+        num-virtual-cpu: 8
+        pinning:
+          policy: static
+      virtual-memory:
+        size: 16.0
+        mempage-size: LARGE
+    - id: upf-cp-compute
+      virtual-cpu:
+        num-virtual-cpu: 2
+      virtual-memory:
+        size: 4.0
+  virtual-storage-desc:
+    - id: upf-disk
+      size-of-storage: 40
+  sw-image-desc:
+    - id: ubuntu-22.04-upf
+      name: ubuntu-22.04-upf
+      image: ubuntu-22.04-upf
+      operating-system: Ubuntu 22.04
+  vdu:
+    - id: upf-dataplane
+      name: upf-dataplane
+      sw-image-desc: ubuntu-22.04-upf
+      virtual-compute-desc: upf-dp-compute
+      virtual-storage-desc:
+        - upf-disk
+      int-cpd:
+        - id: mgmt
+          virtual-network-interface-requirement:
+            - name: mgmt
+              virtual-interface:
+                type: PARAVIRT
+        - id: n3
+          virtual-network-interface-requirement:
+            - name: n3
+              virtual-interface:
+                type: SR-IOV
+        - id: n6
+          virtual-network-interface-requirement:
+            - name: n6
+              virtual-interface:
+                type: SR-IOV
+    - id: upf-controller
+      name: upf-controller
+      sw-image-desc: ubuntu-22.04-upf
+      virtual-compute-desc: upf-cp-compute
+      int-cpd:
+        - id: mgmt
+          virtual-network-interface-requirement:
+            - name: mgmt
+              virtual-interface:
+                type: PARAVIRT
+  ext-cpd:
+    - id: upf-mgmt-ext
+      int-cpd:
+        vdu-id: upf-dataplane
+        cpd: mgmt

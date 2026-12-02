@@ -1,0 +1,24 @@
+{
+  "hypervisors": [
+    {
+      "id": "5e1e3c7a-0b0f-4d58-9d3b-1f2e3d4c5b6a",
+      "hypervisor_hostname": "compute-01.east.example.net",
+      "hypervisor_type": "QEMU",
+      "hypervisor_version": 8002000,
+      "state": "up",
+      "status": "enabled",
+      "host_ip": "192.0.2.11",
+      "service": {"host": "compute-01", "id": "2e1b7d1c-6c8d-4b61-a3b1-4f0d1e2c3b4a", "disabled_reason": null},
+      "cpu_info": "{\"arch\": \"x86_64\", \"model\": \"Cascadelake-Server\", \"vendor\": \"Intel\", \"topology\": {\"cells\": 2, \"sockets\": 1, \"cores\": 20, \"threads\": 2}, \"features\": [\"vmx\", \"avx512f\"]}"
+    },
+    {
+      "id": "8a9b0c1d-2e3f-4a5b-6c7d-8e9f0a1b2c3d",
+      "hypervisor_hostname": "compute-02.east.example.net",
+      "hypervisor_type": "QEMU",
+      "state": "up",
+      "status": "enabled",
+      "host_ip": "192.0.2.12",
+      "service": {"host": "compute-02", "id": "4b3a2c1d-0e9f-4a8b-7c6d-5e4f3a2b1c0d", "disabled_reason": null}
+    }
+  ]
+}

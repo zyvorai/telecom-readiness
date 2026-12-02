@@ -1,6 +1,6 @@
 BINARY=bin/telecom-readiness
 
-.PHONY: build test vet fmt-check check clean run-demo run-example
+.PHONY: build test vet fmt-check check clean run-demo run-example run-example-md
 
 build:
 	go build -o $(BINARY) .
@@ -24,3 +24,6 @@ run-demo: build
 
 run-example: build
 	./$(BINARY) scan --inventory examples/inventory.json
+
+run-example-md: build
+	./$(BINARY) scan --inventory examples/inventory.json --format markdown

@@ -1,0 +1,45 @@
+{
+  "servers": [
+    {
+      "id": "c0ffee00-1111-4222-8333-944455556666",
+      "name": "vupf-n3-1",
+      "status": "ACTIVE",
+      "OS-EXT-SRV-ATTR:host": "compute-01",
+      "OS-EXT-SRV-ATTR:hypervisor_hostname": "compute-01.east.example.net",
+      "OS-EXT-AZ:availability_zone": "az-east-1",
+      "image": {"id": "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c21"},
+      "flavor": {
+        "original_name": "upf.numa.dedicated",
+        "vcpus": 8,
+        "ram": 16384,
+        "disk": 40,
+        "ephemeral": 0,
+        "swap": 0,
+        "extra_specs": {
+          "hw:cpu_policy": "dedicated",
+          "hw:cpu_thread_policy": "isolate",
+          "hw:mem_page_size": "1GB",
+          "hw:numa_nodes": "1",
+          "hw:tpm_version": "2.0",
+          "hw:tpm_model": "tpm-crb",
+          "os:secure_boot": "required"
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "deadbeef-7777-4888-9999-aaaabbbbcccc",
+      "name": "vsmf-1",
+      "status": "SHUTOFF",
+      "OS-EXT-SRV-ATTR:host": "compute-02",
+      "image": {"id": "1d7c3a0e-5a3b-4c8e-bf5e-7d9a2c4b6e01"},
+      "flavor": {
+        "original_name": "cp.medium",
+        "vcpus": 4,
+        "ram": 8192,
+        "disk": 20,
+        "extra_specs": {"hw:cpu_policy": "shared"}
+      }
+    }
+  ]
+}

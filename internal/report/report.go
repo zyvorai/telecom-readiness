@@ -166,13 +166,18 @@ func JSON(r Report) ([]byte, error) {
 	return json.MarshalIndent(r, "", "  ")
 }
 
-// WriteFile writes the report as JSON to path.
+// WriteFile writes the report to path. The format follows the extension
+// (see FormatForPath); JSON unless the file ends in .md, .html or .txt.
 func WriteFile(path string, r Report) error {
-	data, err := JSON(r)
+	f, err := os.Create(path)
 	if err != nil {
-		return fmt.Errorf("encoding report: %w", err)
+		return fmt.Errorf("writing report: %w", err)
 	}
-	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+	if err := Render(f, r, FormatForPath(path)); err != nil {
+		f.Close()
+		return fmt.Errorf("writing report: %w", err)
+	}
+	if err := f.Close(); err != nil {
 		return fmt.Errorf("writing report: %w", err)
 	}
 	return nil

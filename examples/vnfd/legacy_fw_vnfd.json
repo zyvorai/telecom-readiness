@@ -1,0 +1,32 @@
+{
+  "etsi-nfv-vnfd:vnfd": [
+    {
+      "id": "legacy_fw_vnfd",
+      "product-name": "Legacy vFW",
+      "provider": "Example Vendor",
+      "version": "7.4",
+      "virtual-compute-desc": [
+        {
+          "id": "fw-compute",
+          "virtual-cpu": {"num-virtual-cpu": 4, "pinning": {"policy": "dynamic"}},
+          "virtual-memory": {"size": 8.0}
+        }
+      ],
+      "sw-image-desc": [
+        {"id": "fw-image", "name": "vendor-fw-7.4", "image": "vendor-fw-7.4"}
+      ],
+      "vdu": [
+        {
+          "id": "fw",
+          "name": "fw",
+          "sw-image-desc": "fw-image",
+          "virtual-compute-desc": "fw-compute",
+          "int-cpd": [
+            {"id": "inside", "virtual-network-interface-requirement": [{"name": "inside", "virtual-interface": {"type": "E1000"}}]},
+            {"id": "outside", "virtual-network-interface-requirement": [{"name": "outside", "virtual-interface": {"type": "PARAVIRT"}}]}
+          ]
+        }
+      ]
+    }
+  ]
+}
