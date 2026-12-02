@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "estate": "metro-east-5g-core",
+  "source_platform": "VMware",
+  "hosts": [
+    {
+      "name": "edge-ready-01",
+      "platform": "VMware ESXi 7.0",
+      "cpu": { "model": "Intel Xeon Gold 6338N", "cores": 32, "sockets": 2 },
+      "numa_nodes": 2,
+      "hugepages": { "count_2m": 0, "count_1g": 64 },
+      "isolcpus": "4-31,36-63",
+      "nohz_full": "4-31,36-63",
+      "irq_affinity_configured": true,
+      "kernel_version": "5.14.0-362.el9.x86_64",
+      "btf_present": true,
+      "ebpf_capabilities": ["bpf", "xdp", "tc", "kprobe", "ringbuf"],
+      "nics": [
+        {
+          "name": "ens1f0", "vendor": "Intel", "model": "E810-XXVDA4", "driver": "ice",
+          "sriov_capable": true, "sriov_max_vfs": 128, "sriov_vfs_created": 32,
+          "dpdk_supported": true, "dpdk_bound_driver": "vfio-pci",
+          "numa_node": 0, "speed_gbps": 25
+        }
+      ]
+    },
+    {
+      "name": "core-review-02",
+      "platform": "OpenStack Nova (Queens)",
+      "cpu": { "model": "Intel Xeon Silver 4214", "cores": 24, "sockets": 2 },
+      "numa_nodes": 2,
+      "hugepages": { "count_2m": 4096 },
+      "kernel_version": "4.18.0-305.el8.x86_64",
+      "ebpf_capabilities": ["bpf", "tc"],
+      "nics": [
+        {
+          "name": "ens2f0", "vendor": "Mellanox", "model": "ConnectX-5", "driver": "mlx5_core",
+          "sriov_capable": true, "sriov_max_vfs": 64, "sriov_vfs_created": 0,
+          "dpdk_supported": true,
+          "speed_gbps": 25
+        }
+      ]
+    },
+    {
+      "name": "urllc-edge-03",
+      "platform": "VMware ESXi 6.7",
+      "cpu": { "model": "Intel Xeon Gold 5218", "cores": 16, "sockets": 1 },
+      "numa_nodes": 1,
+      "hugepages": { "count_1g": 0, "count_2m": 0 },
+      "isolcpus": "",
+      "nohz_full": "",
+      "irq_affinity_configured": false,
+      "kernel_version": "5.10.0-28-amd64",
+      "btf_present": true,
+      "ebpf_capabilities": ["cap_bpf", "xdp", "tc"],
+      "nics": [
+        {
+          "name": "eno1", "vendor": "Broadcom", "model": "BCM57416", "driver": "bnxt_en",
+          "sriov_capable": false, "dpdk_supported": false, "numa_node": 0, "speed_gbps": 10
+        }
+      ]
+    }
+  ],
+  "vnfs": [
+    {
+      "name": "vudm", "type": "vUDM", "guest_os": "RHEL 9.2",
+      "driver_model": "virtio", "tpm": true, "secure_boot": true
+    },
+    {
+      "name": "vsmf", "type": "vSMF", "guest_os": "Ubuntu 22.04",
+      "driver_model": "virtio", "tpm": true, "secure_boot": true,
+      "depends_on": ["vudm"]
+    },
+    {
+      "name": "vims", "type": "vIMS", "guest_os": "CentOS 7.9",
+      "driver_model": "vmxnet3", "tpm": false, "secure_boot": true,
+      "depends_on": ["vudm"]
+    },
+    {
+      "name": "vupf-urllc", "type": "vUPF", "guest_os": "Wind River Linux 10",
+      "driver_model": "sriov-vf", "tpm": false, "secure_boot": false,
+      "compliance_required": true,
+      "depends_on": ["vsmf", "vims"]
+    },
+    {
+      "name": "vfw-legacy", "type": "vFW", "guest_os": "Vendor appliance OS",
+      "depends_on": ["vlegacy-mgr"]
+    }
+  ],
+  "storage": [
+    { "name": "nvme-local", "type": "NVMe", "multipath": true, "latency_class": "low" },
+    { "name": "ceph-rbd-prod", "type": "Ceph", "latency_class": "low" },
+    { "name": "iscsi-san-01", "type": "iSCSI", "multipath": false, "latency_class": "medium" }
+  ],
+  "latency_targets": [
+    { "name": "urllc-slice", "max_latency_us": 500, "hosts": ["urllc-edge-03", "edge-ready-01"] },
+    { "name": "embb-slice", "max_latency_us": 20000, "hosts": ["core-review-02"] }
+  ],
+  "x_exported_by": "example: unknown fields are ignored"
+}
