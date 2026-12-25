@@ -1,9 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/social/telecom-readiness-banner-dark.png">
-  <img src="docs/social/telecom-readiness-banner-light.png" width="840" alt="Telecom Readiness: know every blocker before you migrate. Offline assessment for NFV and VNF estates.">
-</picture>
+<img src="docs/assets/hero.svg" width="100%" alt="Telecom Readiness: know every blocker before you migrate. Offline assessment for NFV and VNF estates.">
 
 [![Release](https://img.shields.io/github/v/release/zyvorai/telecom-readiness?label=release&color=0071e3)](https://github.com/zyvorai/telecom-readiness/releases)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-0071e3)](LICENSE)
