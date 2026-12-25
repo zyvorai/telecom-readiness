@@ -9,6 +9,8 @@
 
 </div>
 
+**A migration verdict for each NFV workload, with the reason written next to it.**
+
 An offline assessment tool for telecom operators planning migrations of NFV / VNF workloads from proprietary platforms (VMware, legacy OpenStack, vendor appliances) to open infrastructure. Results are Ready, Review or Blocked, with explanations and migration waves.
 
 ## Quickstart
@@ -29,16 +31,66 @@ No `make`? `go build -o bin/telecom-readiness .` does the same. `serve` has no a
 
 ## What you get
 
-| Feature | What it does |
-|---|---|
-| **Telco rules** | SR-IOV, DPDK, huge pages, CPU isolation, NUMA, PTP timing, 5G slices, storage latency and DR hints. [Rules](docs/rules.md) |
-| **Unknown is never Ready** | Anything the inventory leaves out is reported as Review. |
-| **Importers** | OpenStack, SOL006 VNFDs, RVTools CSV, KubeVirt, Ansible facts and a host CSV. [Importing](docs/reference.md#importing-existing-data) |
-| **Estate planning** | Migration waves with a risk score, capacity headroom per host and a per-host drill-down. |
-| **Reports** | Text, JSON, Markdown and self-contained HTML; `diff` between two assessments, with CI exit codes. |
-| **Offline** | One Go binary. It reads the inventory you give it and does not collect data from hosts yet. |
+<table>
+<tr>
+<td width="33%" valign="top">
+
+**Telco rules**
+
+SR-IOV, DPDK, huge pages, CPU isolation, NUMA, PTP timing, 5G slices, storage latency and DR hints. [Rules](docs/rules.md)
+
+</td>
+<td width="33%" valign="top">
+
+**Unknown is never Ready**
+
+Anything the inventory leaves out is reported as Review.
+
+</td>
+<td width="33%" valign="top">
+
+**Importers**
+
+OpenStack, SOL006 VNFDs, RVTools CSV, KubeVirt, Ansible facts and a host CSV. [Importing](docs/reference.md#importing-existing-data)
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+
+**Estate planning**
+
+Migration waves with a risk score, capacity headroom per host and a per-host drill-down.
+
+</td>
+<td width="33%" valign="top">
+
+**Reports**
+
+Text, JSON, Markdown and self-contained HTML; `diff` between two assessments, with CI exit codes.
+
+</td>
+<td width="33%" valign="top">
+
+**Offline**
+
+One Go binary. It reads the inventory you give it and does not collect data from hosts yet.
+
+</td>
+</tr>
+</table>
 
 The integration export for other Zyvor tools is a proposed format and may change. [Integration](docs/integration.md)
+
+## How it works
+
+```mermaid
+flowchart LR
+  I([Inventory JSON, or importers:<br/>OpenStack · SOL006 · RVTools · KubeVirt]) --> R[Telco rules]
+  R --> V{Ready · Review · Blocked}
+  V --> W[Migration waves<br/>capacity headroom]
+  V --> O[Text · JSON · Markdown · HTML<br/>diff with CI exit codes]
+```
 
 ## Documentation
 
